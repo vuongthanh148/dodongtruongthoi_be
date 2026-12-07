@@ -37,7 +37,7 @@ func (h *AdminHandler) CreateContact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AdminHandler) UpdateContact(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "contactID")
+	id := chi.URLParam(r, "id")
 
 	var req domain.ContactLink
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -55,7 +55,7 @@ func (h *AdminHandler) UpdateContact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AdminHandler) DeleteContact(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "contactID")
+	id := chi.URLParam(r, "id")
 
 	err := h.platform.DeleteContact(r.Context(), id)
 	if err != nil {
