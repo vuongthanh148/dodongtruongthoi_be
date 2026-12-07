@@ -70,12 +70,12 @@ func (r *ProductSizeRepository) Update(ctx context.Context, id string, s domain.
 		size_label = COALESCE(NULLIF($2, ''), size_label),
 		price = CASE WHEN $3 > 0 THEN $3 ELSE price END,
 		sort_order = $4
-	WHERE id = $5
+	WHERE id = $1
 	RETURNING id, product_id, size_label, size_code, price, sort_order`
 
 	var result domain.ProductSize
 	err := r.pool.QueryRow(ctx, query,
-		id, s.SizeLabel, s.Price, s.SortOrder, id,
+		id, s.SizeLabel, s.Price, s.SortOrder,
 	).Scan(&result.ID, &result.ProductID, &result.SizeLabel, &result.SizeCode, &result.Price, &result.SortOrder)
 
 	return result, err

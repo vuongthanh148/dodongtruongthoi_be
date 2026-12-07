@@ -85,12 +85,12 @@ func (r *ContactLinkRepository) Update(ctx context.Context, id string, c domain.
 		url = COALESCE(NULLIF($4, ''), url),
 		sort_order = $5,
 		is_active = $6
-	WHERE id = $7
+	WHERE id = $1
 	RETURNING id, platform, label, url, sort_order, is_active, created_at`
 
 	var result domain.ContactLink
 	err := r.pool.QueryRow(ctx, query,
-		id, c.Platform, c.Label, c.URL, c.SortOrder, c.IsActive, id,
+		id, c.Platform, c.Label, c.URL, c.SortOrder, c.IsActive,
 	).Scan(
 		&result.ID, &result.Platform, &result.Label, &result.URL, &result.SortOrder, &result.IsActive, &result.CreatedAt,
 	)
