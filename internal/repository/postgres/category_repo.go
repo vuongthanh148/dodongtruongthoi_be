@@ -94,7 +94,7 @@ func (r *CategoryRepository) Update(ctx context.Context, slug string, c domain.C
 		name = COALESCE(NULLIF($2, ''), name),
 		description = $3,
 		tone = COALESCE(NULLIF($4, ''), tone),
-		image_url = COALESCE(NULLIF($5, ''), image_url),
+		image_url = $5,
 		sort_order = $6,
 		is_active = $7,
 		updated_at = now()

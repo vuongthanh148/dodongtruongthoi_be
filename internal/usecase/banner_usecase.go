@@ -56,14 +56,14 @@ func (u *BannerUsecase) UpdateBanner(ctx context.Context, id string, updates dom
 	if updates.Title != nil && *updates.Title != "" {
 		existing.Title = updates.Title
 	}
-	if updates.Subtitle != nil && *updates.Subtitle != "" {
-		existing.Subtitle = updates.Subtitle
+	if updates.Subtitle != nil {
+		existing.Subtitle = emptyToNil(updates.Subtitle)
 	}
-	if updates.ImageURL != nil && *updates.ImageURL != "" {
-		existing.ImageURL = updates.ImageURL
+	if updates.ImageURL != nil {
+		existing.ImageURL = emptyToNil(updates.ImageURL)
 	}
-	if updates.LinkURL != nil && *updates.LinkURL != "" {
-		existing.LinkURL = updates.LinkURL
+	if updates.LinkURL != nil {
+		existing.LinkURL = emptyToNil(updates.LinkURL)
 	}
 	existing.SortOrder = updates.SortOrder
 	existing.IsActive = updates.IsActive
@@ -77,4 +77,12 @@ func (u *BannerUsecase) DeleteBanner(ctx context.Context, id string) error {
 		return errors.New("banner id is required")
 	}
 	return u.bannerRepo.Delete(ctx, id)
+}
+
+// emptyToNil stores a cleared admin field as NULL.
+func emptyToNil(s *string) *string {
+	if s == nil || *s == "" {
+		return nil
+	}
+	return s
 }

@@ -59,9 +59,9 @@ func (h *AdminHandler) UpdateBanner(w http.ResponseWriter, r *http.Request) {
 
 	var body struct {
 		Title     string `json:"title"`
-		Subtitle  string `json:"subtitle"`
-		ImageURL  string `json:"image_url"`
-		LinkURL   string `json:"link_url"`
+		Subtitle  *string `json:"subtitle"`
+		ImageURL  *string `json:"image_url"`
+		LinkURL   *string `json:"link_url"`
 		SortOrder int    `json:"sort_order"`
 		IsActive  bool   `json:"is_active"`
 	}
@@ -72,9 +72,9 @@ func (h *AdminHandler) UpdateBanner(w http.ResponseWriter, r *http.Request) {
 
 	updates := domain.Banner{
 		Title:     ptrIfNotEmpty(body.Title),
-		Subtitle:  ptrIfNotEmpty(body.Subtitle),
-		ImageURL:  ptrIfNotEmpty(body.ImageURL),
-		LinkURL:   ptrIfNotEmpty(body.LinkURL),
+		Subtitle:  body.Subtitle,
+		ImageURL:  body.ImageURL,
+		LinkURL:   body.LinkURL,
 		SortOrder: body.SortOrder,
 		IsActive:  body.IsActive,
 	}

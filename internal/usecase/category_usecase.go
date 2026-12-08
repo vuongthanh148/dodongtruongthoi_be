@@ -82,13 +82,13 @@ func (u *CategoryUsecase) UpdateCategory(ctx context.Context, id string, updates
 		existing.Name = updates.Name
 	}
 	if updates.Description != nil {
-		existing.Description = updates.Description
+		existing.Description = emptyToNil(updates.Description)
 	}
 	if updates.Tone != "" {
 		existing.Tone = updates.Tone
 	}
-	if updates.ImageURL != nil && *updates.ImageURL != "" {
-		existing.ImageURL = updates.ImageURL
+	if updates.ImageURL != nil {
+		existing.ImageURL = emptyToNil(updates.ImageURL)
 	}
 	existing.SortOrder = updates.SortOrder
 	existing.IsActive = updates.IsActive

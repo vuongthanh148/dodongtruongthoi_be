@@ -174,8 +174,8 @@ func (u *ProductUsecase) UpdateProduct(ctx context.Context, id string, updates d
 	if updates.Title != "" {
 		existing.Title = updates.Title
 	}
-	if updates.Subtitle != nil && *updates.Subtitle != "" {
-		existing.Subtitle = updates.Subtitle
+	if updates.Subtitle != nil {
+		existing.Subtitle = emptyToNil(updates.Subtitle)
 	}
 	if updates.CategoryID != "" {
 		// Verify category exists
@@ -188,8 +188,8 @@ func (u *ProductUsecase) UpdateProduct(ctx context.Context, id string, updates d
 		}
 		existing.CategoryID = updates.CategoryID
 	}
-	if updates.Badge != nil && *updates.Badge != "" {
-		existing.Badge = updates.Badge
+	if updates.Badge != nil {
+		existing.Badge = emptyToNil(updates.Badge)
 	}
 	// When SKUs exist their min price is the product's base price; ignore the incoming value.
 	skus, err := u.productSKURepo.ListByProduct(ctx, id)
@@ -201,31 +201,31 @@ func (u *ProductUsecase) UpdateProduct(ctx context.Context, id string, updates d
 	} else if updates.BasePrice > 0 {
 		existing.BasePrice = updates.BasePrice
 	}
-	if updates.Description != nil && *updates.Description != "" {
-		existing.Description = updates.Description
+	if updates.Description != nil {
+		existing.Description = emptyToNil(updates.Description)
 	}
-	if updates.Meaning != nil && *updates.Meaning != "" {
-		existing.Meaning = updates.Meaning
+	if updates.Meaning != nil {
+		existing.Meaning = emptyToNil(updates.Meaning)
 	}
-	if len(updates.ZodiacIDs) > 0 {
+	if updates.ZodiacIDs != nil {
 		existing.ZodiacIDs = updates.ZodiacIDs
 	}
-	if len(updates.PurposePlace) > 0 {
+	if updates.PurposePlace != nil {
 		existing.PurposePlace = updates.PurposePlace
 	}
-	if len(updates.PurposeUse) > 0 {
+	if updates.PurposeUse != nil {
 		existing.PurposeUse = updates.PurposeUse
 	}
-	if len(updates.PurposeAvoid) > 0 {
+	if updates.PurposeAvoid != nil {
 		existing.PurposeAvoid = updates.PurposeAvoid
 	}
-	if updates.Specs != nil && len(updates.Specs) > 0 {
+	if updates.Specs != nil {
 		existing.Specs = updates.Specs
 	}
-	if len(updates.VariantOptions) > 0 {
+	if updates.VariantOptions != nil {
 		existing.VariantOptions = updates.VariantOptions
 	}
-	if len(updates.DefaultVariant) > 0 {
+	if updates.DefaultVariant != nil {
 		existing.DefaultVariant = updates.DefaultVariant
 	}
 	if requiresSize != nil {
@@ -344,7 +344,6 @@ func (u *ProductUsecase) buildProductPublic(ctx context.Context, p domain.Produc
 	}
 	if hasRule {
 		dp := rule.apply(p.BasePrice)
-		price = dp
 		discountPrice = &dp
 	}
 
@@ -385,11 +384,13 @@ func (u *ProductUsecase) buildProductPublic(ctx context.Context, p domain.Produc
 	if hasRule {
 		for i := range sizes {
 			if sizes[i].Price > 0 {
+				sizes[i].ListPrice = sizes[i].Price
 				sizes[i].Price = rule.apply(sizes[i].Price)
 			}
 		}
 		for i := range skus {
 			if skus[i].Price > 0 {
+				skus[i].ListPrice = skus[i].Price
 				skus[i].Price = rule.apply(skus[i].Price)
 			}
 		}
@@ -455,16 +456,14 @@ func (u *ProductUsecase) SetSKUs(ctx context.Context, productID string, skus []d
 
 // minSKUPrice returns the lowest SKU price and whether there is at least one SKU.
 func minSKUPrice(skus []domain.ProductSKU) (int64, bool) {
-	if len(skus) == 0 {
-		return 0, false
-	}
-	minPrice := skus[0].Price
-	for _, s := range skus[1:] {
-		if s.Price < minPrice {
+	var minPrice int64
+	for _, s := range skus {
+		// A variant left at 0 in the admin matrix is unpriced, not free.
+		if s.Price > 0 && (minPrice == 0 || s.Price < minPrice) {
 			minPrice = s.Price
 		}
 	}
-	return minPrice, true
+	return minPrice, minPrice > 0
 }
 
 // campaignDiscount is one active campaign's discount rule.

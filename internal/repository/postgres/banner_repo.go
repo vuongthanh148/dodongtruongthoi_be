@@ -81,9 +81,9 @@ func (r *BannerRepository) Update(ctx context.Context, id string, b domain.Banne
 
 	query := `UPDATE banners SET
 		title = COALESCE(NULLIF($1, ''), title),
-		subtitle = COALESCE(NULLIF($2, ''), subtitle),
-		image_url = COALESCE(NULLIF($3, ''), image_url),
-		link_url = COALESCE(NULLIF($4, ''), link_url),
+		subtitle = $2,
+		image_url = $3,
+		link_url = $4,
 		sort_order = $5,
 		is_active = $6,
 		updated_at = now()

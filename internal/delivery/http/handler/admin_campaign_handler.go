@@ -88,7 +88,7 @@ func (h *AdminHandler) UpdateCampaign(w http.ResponseWriter, r *http.Request) {
 
 	var body struct {
 		Name          string `json:"name"`
-		Description   string `json:"description"`
+		Description   *string `json:"description"`
 		DiscountType  string `json:"discount_type"`
 		DiscountValue int64  `json:"discount_value"`
 		StartsAt      string `json:"starts_at"`
@@ -113,7 +113,7 @@ func (h *AdminHandler) UpdateCampaign(w http.ResponseWriter, r *http.Request) {
 
 	updates := domain.Campaign{
 		Name:          body.Name,
-		Description:   ptrIfNotEmpty(body.Description),
+		Description:   body.Description,
 		DiscountType:  body.DiscountType,
 		DiscountValue: body.DiscountValue,
 		StartsAt:      startsAt,

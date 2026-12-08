@@ -111,12 +111,12 @@ func (h *AdminHandler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 
 	var body struct {
 		Title          string                  `json:"title"`
-		Subtitle       string                  `json:"subtitle"`
+		Subtitle       *string                  `json:"subtitle"`
 		CategoryID     string                  `json:"category_id"`
-		Badge          string                  `json:"badge"`
+		Badge          *string                  `json:"badge"`
 		BasePrice      int64                   `json:"base_price"`
-		Description    string                  `json:"description"`
-		Meaning        string                  `json:"meaning"`
+		Description    *string                  `json:"description"`
+		Meaning        *string                  `json:"meaning"`
 		VariantOptions []domain.VariantOption  `json:"variant_options"`
 		DefaultVariant map[string]string       `json:"default_variant"`
 		ZodiacIDs      []string                `json:"zodiac_ids"`
@@ -142,12 +142,12 @@ func (h *AdminHandler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 
 	updates := domain.Product{
 		Title:          body.Title,
-		Subtitle:       ptrIfNotEmpty(body.Subtitle),
+		Subtitle:       body.Subtitle,
 		CategoryID:     body.CategoryID,
-		Badge:          ptrIfNotEmpty(body.Badge),
+		Badge:          body.Badge,
 		BasePrice:      body.BasePrice,
-		Description:    ptrIfNotEmpty(body.Description),
-		Meaning:        ptrIfNotEmpty(body.Meaning),
+		Description:    body.Description,
+		Meaning:        body.Meaning,
 		VariantOptions: body.VariantOptions,
 		DefaultVariant: body.DefaultVariant,
 		ZodiacIDs:      body.ZodiacIDs,

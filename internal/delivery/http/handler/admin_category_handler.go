@@ -59,9 +59,9 @@ func (h *AdminHandler) UpdateCategory(w http.ResponseWriter, r *http.Request) {
 
 	var body struct {
 		Name        string `json:"name"`
-		Description string `json:"description"`
+		Description *string `json:"description"`
 		Tone        string `json:"tone"`
-		ImageURL    string `json:"image_url"`
+		ImageURL    *string `json:"image_url"`
 		SortOrder   int    `json:"sort_order"`
 		IsActive    bool   `json:"is_active"`
 	}
@@ -72,9 +72,9 @@ func (h *AdminHandler) UpdateCategory(w http.ResponseWriter, r *http.Request) {
 
 	updates := domain.Category{
 		Name:        body.Name,
-		Description: ptrIfNotEmpty(body.Description),
+		Description: body.Description,
 		Tone:        body.Tone,
-		ImageURL:    ptrIfNotEmpty(body.ImageURL),
+		ImageURL:    body.ImageURL,
 		SortOrder:   body.SortOrder,
 		IsActive:    body.IsActive,
 	}

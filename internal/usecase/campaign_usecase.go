@@ -53,7 +53,7 @@ func (u *CampaignUsecase) UpdateCampaign(ctx context.Context, id string, updates
 		existing.Name = updates.Name
 	}
 	if updates.Description != nil {
-		existing.Description = updates.Description
+		existing.Description = emptyToNil(updates.Description)
 	}
 	if updates.DiscountType != "" {
 		existing.DiscountType = updates.DiscountType

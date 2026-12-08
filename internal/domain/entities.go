@@ -76,6 +76,7 @@ type ProductSize struct {
 	SizeLabel string `json:"size_label"`
 	SizeCode  string `json:"size_code"`
 	Price     int64  `json:"price"`
+	ListPrice int64  `json:"list_price,omitempty"` // set only while a campaign discounts Price
 	SortOrder int    `json:"sort_order"`
 }
 
@@ -85,6 +86,7 @@ type ProductSKU struct {
 	SizeCode  *string           `json:"size_code,omitempty"`
 	Attrs     map[string]string `json:"attrs"`
 	Price     int64             `json:"price"`
+	ListPrice int64             `json:"list_price,omitempty"` // set only while a campaign discounts Price
 	SortOrder int               `json:"sort_order"`
 	CreatedAt time.Time         `json:"created_at"`
 }
