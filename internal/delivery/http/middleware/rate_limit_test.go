@@ -162,3 +162,32 @@ func TestRateLimiter_DifferentIPs(t *testing.T) {
 		t.Error("second request from IP2 should be blocked")
 	}
 }
+
+func TestProxyClientIPIgnoresSpoofedForwardedFor(t *testing.T) {
+	r := httptest.NewRequest("POST", "/login", nil)
+	r.Header.Set("X-Forwarded-For", "6.6.6.6, 203.0.113.7") // first entry is attacker-supplied, last added by the proxy
+	r.RemoteAddr = "10.0.0.1:5555"
+	if got := ProxyClientIP(r); got != "203.0.113.7" {
+		t.Fatalf("got %q, want the proxy-appended entry", got)
+	}
+	r.Header.Del("X-Forwarded-For")
+	if got := ProxyClientIP(r); got != "10.0.0.1" {
+		t.Fatalf("fallback got %q", got)
+	}
+}
+
+func TestMiddlewareWithKeyBlocksAfterLimit(t *testing.T) {
+	rl := NewRateLimiter(2, time.Minute)
+	h := rl.MiddlewareWithKey(func(*http.Request) string { return "k" })(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(200)
+	}))
+	var codes []int
+	for i := 0; i < 3; i++ {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/", nil))
+		codes = append(codes, w.Code)
+	}
+	if codes[0] != 200 || codes[1] != 200 || codes[2] != 429 {
+		t.Fatalf("codes %v", codes)
+	}
+}

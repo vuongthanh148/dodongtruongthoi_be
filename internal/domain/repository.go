@@ -183,4 +183,12 @@ type TikTokLeadRepository interface {
 	// InsertIgnore stores leads, skipping tiktok_lead_id values already present,
 	// and returns how many rows were new.
 	InsertIgnore(ctx context.Context, leads []TikTokLead) (int, error)
+	// List returns leads newest first without the raw payload; status "" means all.
+	List(ctx context.Context, status string, limit int) ([]TikTokLead, error)
+	// Get returns one lead including its raw payload, or ErrNotFound.
+	Get(ctx context.Context, id string) (TikTokLead, error)
+	// Update changes only the fields that are non-nil, or returns ErrNotFound.
+	Update(ctx context.Context, id string, status, note *string) (TikTokLead, error)
+	// Delete removes a lead for good, or returns ErrNotFound.
+	Delete(ctx context.Context, id string) error
 }

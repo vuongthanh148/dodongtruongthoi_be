@@ -191,3 +191,64 @@ func firstText(m map[string]any, keys ...string) string {
 	}
 	return ""
 }
+
+const (
+	maxTikTokLeadNote   = 2000
+	defaultTikTokLimit  = 500
+	maxTikTokLeadsLimit = 1000
+)
+
+// ListLeads returns leads newest first; status "" means all of them.
+func (u *TikTokLeadUsecase) ListLeads(ctx context.Context, status string, limit int) ([]domain.TikTokLead, error) {
+	if status != "" && !domain.ValidTikTokLeadStatus(status) {
+		return nil, domain.ErrInvalidInput
+	}
+	if limit <= 0 {
+		limit = defaultTikTokLimit
+	}
+	if limit > maxTikTokLeadsLimit {
+		limit = maxTikTokLeadsLimit
+	}
+	return u.repo.List(ctx, status, limit)
+}
+
+func (u *TikTokLeadUsecase) GetLead(ctx context.Context, id string) (domain.TikTokLead, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.TikTokLead{}, domain.ErrNotFound
+	}
+	return u.repo.Get(ctx, id)
+}
+
+// UpdateLead sets the follow-up status and/or note; at least one must be given.
+func (u *TikTokLeadUsecase) UpdateLead(ctx context.Context, id string, status, note *string) (domain.TikTokLead, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.TikTokLead{}, domain.ErrNotFound
+	}
+	if status == nil && note == nil {
+		return domain.TikTokLead{}, domain.ErrInvalidInput
+	}
+	if status != nil && !domain.ValidTikTokLeadStatus(*status) {
+		return domain.TikTokLead{}, domain.ErrInvalidInput
+	}
+	if note != nil {
+		trimmed := strings.TrimSpace(*note)
+		if len([]rune(trimmed)) > maxTikTokLeadNote {
+			return domain.TikTokLead{}, domain.ErrInvalidInput
+		}
+		note = &trimmed
+	}
+	return u.repo.Update(ctx, id, status, note)
+}
+
+// DeleteLead removes a lead permanently. No audit row is written: it would
+// keep the very personal data the deletion is meant to remove.
+func (u *TikTokLeadUsecase) DeleteLead(ctx context.Context, id string) error {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.ErrNotFound
+	}
+	if err := u.repo.Delete(ctx, id); err != nil {
+		return err
+	}
+	log.Printf("tiktok lead deleted: id=%q", id)
+	return nil
+}

@@ -93,10 +93,10 @@ func main() {
 
 	publicHandler := handler.NewPublicHandler(platformUsecase)
 	adminHandler := handler.NewAdminHandler(platformUsecase)
-	tiktokLeadHandler := handler.NewTikTokLeadHandler(
-		usecase.NewTikTokLeadUsecase(postgres.NewTikTokLeadRepository(dbPool)),
-		cfg.TikTokWebhookSecret, cfg.TikTokWebhookURLToken)
-	router := httpdelivery.NewRouter(cfg, healthHandler, publicHandler, adminHandler, tiktokLeadHandler, platformUsecase)
+	tiktokLeadUsecase := usecase.NewTikTokLeadUsecase(postgres.NewTikTokLeadRepository(dbPool))
+	tiktokLeadHandler := handler.NewTikTokLeadHandler(tiktokLeadUsecase, cfg.TikTokWebhookSecret, cfg.TikTokWebhookURLToken)
+	adminTikTokLeadHandler := handler.NewAdminTikTokLeadHandler(tiktokLeadUsecase)
+	router := httpdelivery.NewRouter(cfg, healthHandler, publicHandler, adminHandler, tiktokLeadHandler, adminTikTokLeadHandler, platformUsecase)
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,

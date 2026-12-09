@@ -245,4 +245,24 @@ type TikTokLead struct {
 	RawPayload    []byte
 	LeadCreatedAt *time.Time
 	ReceivedAt    time.Time
+
+	Status          string
+	Note            string
+	StatusChangedAt *time.Time
+}
+
+// Follow-up states of a TikTok lead.
+const (
+	TikTokLeadNew       = "new"       // chưa tư vấn
+	TikTokLeadConsulted = "consulted" // đã tư vấn
+	TikTokLeadOrdered   = "ordered"   // đã đặt
+	TikTokLeadDeclined  = "declined"  // từ chối
+)
+
+func ValidTikTokLeadStatus(s string) bool {
+	switch s {
+	case TikTokLeadNew, TikTokLeadConsulted, TikTokLeadOrdered, TikTokLeadDeclined:
+		return true
+	}
+	return false
 }

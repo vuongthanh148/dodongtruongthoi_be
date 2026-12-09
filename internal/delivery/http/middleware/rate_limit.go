@@ -40,6 +40,41 @@ func (rl *RateLimiter) Middleware() func(http.Handler) http.Handler {
 	}
 }
 
+// MiddlewareWithKey is Middleware with a caller-chosen key instead of the
+// client IP (for example one shared key to cap an endpoint overall).
+func (rl *RateLimiter) MiddlewareWithKey(key func(*http.Request) string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !rl.allowRequest(key(r)) {
+				response.Error(w, http.StatusTooManyRequests, "too many requests, try again later")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ProxyClientIP is the client address as seen by the one proxy in front of us
+// (Render): the LAST X-Forwarded-For entry, which that proxy appended. The
+// first entry is whatever the caller sent, so anyone can forge it.
+//
+// This is only right while exactly one proxy sits in front. Once traffic comes
+// through Cloudflare or a Tunnel, switch to the CF-Connecting-IP header, and
+// only after the origin cannot be reached any other way.
+func ProxyClientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		if last := strings.TrimSpace(parts[len(parts)-1]); last != "" {
+			return last
+		}
+	}
+	ip := r.RemoteAddr
+	if idx := strings.LastIndex(ip, ":"); idx != -1 {
+		ip = ip[:idx]
+	}
+	return ip
+}
+
 // Allow checks and records a request against an arbitrary key (e.g. a phone
 // number), for handlers that need a second limit dimension beyond per-IP.
 func (rl *RateLimiter) Allow(key string) bool {

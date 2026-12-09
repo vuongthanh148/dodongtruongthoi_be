@@ -25,6 +25,17 @@ type fakeLeadRepo struct {
 	err   error
 }
 
+func (f *fakeLeadRepo) List(context.Context, string, int) ([]domain.TikTokLead, error) {
+	return nil, nil
+}
+func (f *fakeLeadRepo) Get(context.Context, string) (domain.TikTokLead, error) {
+	return domain.TikTokLead{}, domain.ErrNotFound
+}
+func (f *fakeLeadRepo) Update(context.Context, string, *string, *string) (domain.TikTokLead, error) {
+	return domain.TikTokLead{}, domain.ErrNotFound
+}
+func (f *fakeLeadRepo) Delete(context.Context, string) error { return domain.ErrNotFound }
+
 func (f *fakeLeadRepo) InsertIgnore(_ context.Context, leads []domain.TikTokLead) (int, error) {
 	if f.err != nil {
 		return 0, f.err

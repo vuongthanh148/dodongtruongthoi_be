@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -42,4 +43,72 @@ func (r *TikTokLeadRepository) InsertIgnore(ctx context.Context, leads []domain.
 		inserted += int(tag.RowsAffected())
 	}
 	return inserted, results.Close()
+}
+
+const tiktokLeadColumns = `id, tiktok_lead_id, form_page_id, source, name, phone, size_answer,
+	status, note, status_changed_at, lead_created_at, received_at`
+
+func scanTikTokLead(row pgx.Row, withRaw bool) (domain.TikTokLead, error) {
+	var l domain.TikTokLead
+	dest := []any{&l.ID, &l.TikTokLeadID, &l.FormPageID, &l.Source, &l.Name, &l.Phone, &l.SizeAnswer,
+		&l.Status, &l.Note, &l.StatusChangedAt, &l.LeadCreatedAt, &l.ReceivedAt}
+	if withRaw {
+		dest = append(dest, &l.RawPayload)
+	}
+	err := row.Scan(dest...)
+	return l, err
+}
+
+func (r *TikTokLeadRepository) List(ctx context.Context, status string, limit int) ([]domain.TikTokLead, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+tiktokLeadColumns+` FROM tiktok_leads
+		 WHERE ($1 = '' OR status = $1) ORDER BY received_at DESC LIMIT $2`, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	leads := []domain.TikTokLead{}
+	for rows.Next() {
+		l, err := scanTikTokLead(rows, false)
+		if err != nil {
+			return nil, err
+		}
+		leads = append(leads, l)
+	}
+	return leads, rows.Err()
+}
+
+func (r *TikTokLeadRepository) Get(ctx context.Context, id string) (domain.TikTokLead, error) {
+	l, err := scanTikTokLead(r.pool.QueryRow(ctx,
+		`SELECT `+tiktokLeadColumns+`, raw_payload FROM tiktok_leads WHERE id = $1`, id), true)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.TikTokLead{}, domain.ErrNotFound
+	}
+	return l, err
+}
+
+func (r *TikTokLeadRepository) Update(ctx context.Context, id string, status, note *string) (domain.TikTokLead, error) {
+	l, err := scanTikTokLead(r.pool.QueryRow(ctx,
+		`UPDATE tiktok_leads SET
+			status = COALESCE($2::text, status),
+			note = COALESCE($3::text, note),
+			status_changed_at = CASE WHEN $2::text IS NOT NULL AND $2::text <> status
+				THEN now() ELSE status_changed_at END
+		 WHERE id = $1 RETURNING `+tiktokLeadColumns, id, status, note), false)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.TikTokLead{}, domain.ErrNotFound
+	}
+	return l, err
+}
+
+func (r *TikTokLeadRepository) Delete(ctx context.Context, id string) error {
+	tag, err := r.pool.Exec(ctx, `DELETE FROM tiktok_leads WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }

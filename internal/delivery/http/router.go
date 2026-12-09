@@ -65,6 +65,7 @@ func NewRouter(
 	publicHandler *handler.PublicHandler,
 	adminHandler *handler.AdminHandler,
 	tiktokLeadHandler *handler.TikTokLeadHandler,
+	adminTikTokLeadHandler *handler.AdminTikTokLeadHandler,
 	platformUsecase *usecase.PlatformUsecase,
 ) http.Handler {
 	r := chi.NewRouter()
@@ -80,6 +81,10 @@ func NewRouter(
 	ordersListLimiter := authmiddleware.NewRateLimiter(10, time.Minute)
 	ordersVerifyLimiter := authmiddleware.NewRateLimiter(10, time.Minute)
 	contactMessagesLimiter := authmiddleware.NewRateLimiter(10, time.Minute)
+
+	loginIPLimiter := authmiddleware.NewRateLimiter(10, 15*time.Minute)
+	loginGlobalLimiter := authmiddleware.NewRateLimiter(40, 15*time.Minute)
+	refreshLimiter := authmiddleware.NewRateLimiter(60, 15*time.Minute)
 
 	r.Get("/health", healthHandler.GetHealth)
 
@@ -122,8 +127,14 @@ func NewRouter(
 		r.Delete("/wishlists/{phone}/{productId}", publicHandler.DeleteWishlistItem)
 
 		r.Route("/admin", func(r chi.Router) {
-			r.Post("/login", adminHandler.Login)
-			r.Post("/refresh", adminHandler.Refresh)
+			// Brute-force guard: per-IP, plus one overall cap that forged
+			// addresses cannot dodge. Cost: a flood can briefly block the
+			// admin from logging in; an existing session keeps working.
+			r.With(
+				loginIPLimiter.MiddlewareWithKey(authmiddleware.ProxyClientIP),
+				loginGlobalLimiter.MiddlewareWithKey(func(*http.Request) string { return "login" }),
+			).Post("/login", adminHandler.Login)
+			r.With(refreshLimiter.MiddlewareWithKey(authmiddleware.ProxyClientIP)).Post("/refresh", adminHandler.Refresh)
 
 			r.Group(func(r chi.Router) {
 				r.Use(authmiddleware.RequireAdminAuth(platformUsecase))
@@ -178,6 +189,11 @@ func NewRouter(
 				r.Put("/contact-messages/{id}", adminHandler.SetContactMessageHandled)
 
 				r.Get("/audit-log", adminHandler.ListAuditLogs)
+
+				r.Get("/tiktok-leads", adminTikTokLeadHandler.List)
+				r.Get("/tiktok-leads/{id}", adminTikTokLeadHandler.Get)
+				r.Put("/tiktok-leads/{id}", adminTikTokLeadHandler.Update)
+				r.Delete("/tiktok-leads/{id}", adminTikTokLeadHandler.Delete)
 
 				r.Get("/orders", adminHandler.ListOrders)
 				r.Get("/orders/{id}", adminHandler.GetOrder)
