@@ -1,0 +1,193 @@
+package usecase
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"log"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/vuongthanh148/dodongtruongthoi_be/internal/domain"
+)
+
+// TikTokLeadUsecase turns a webhook delivery into stored leads. Parsing is
+// deliberately forgiving: anything unrecognised is still stored raw.
+type TikTokLeadUsecase struct {
+	repo domain.TikTokLeadRepository
+}
+
+func NewTikTokLeadUsecase(repo domain.TikTokLeadRepository) *TikTokLeadUsecase {
+	return &TikTokLeadUsecase{repo: repo}
+}
+
+// Ingest stores every lead in an already authenticated delivery.
+func (u *TikTokLeadUsecase) Ingest(ctx context.Context, body []byte) error {
+	leads := parseTikTokDelivery(body, time.Now().UTC())
+	inserted, err := u.repo.InsertIgnore(ctx, leads)
+	if err != nil {
+		return err
+	}
+	// IDs and timestamps only: names and phone numbers stay out of the logs.
+	for _, l := range leads {
+		log.Printf("tiktok lead: id=%q form=%q created=%v", l.TikTokLeadID, l.FormPageID, l.LeadCreatedAt)
+	}
+	log.Printf("tiktok delivery: leads=%d new=%d", len(leads), inserted)
+	return nil
+}
+
+func parseTikTokDelivery(body []byte, now time.Time) []domain.TikTokLead {
+	root, ok := decodeObject(body)
+	if !ok {
+		raw, _ := json.Marshal(map[string]string{"unparsed_body": string(body)})
+		return []domain.TikTokLead{unidentifiedLead(body, raw, now)}
+	}
+
+	entries, batched := root["entry"].([]any)
+	if !batched || len(entries) == 0 {
+		return []domain.TikTokLead{parseTikTokEntry(root, body, body, now)}
+	}
+
+	leads := make([]domain.TikTokLead, 0, len(entries))
+	for _, item := range entries {
+		// Keep the envelope but only this entry, so each row is self-contained.
+		single := map[string]any{}
+		for k, v := range root {
+			single[k] = v
+		}
+		single["entry"] = []any{item}
+		raw, _ := json.Marshal(single)
+
+		entry, _ := item.(map[string]any)
+		itemJSON, _ := json.Marshal(item)
+		leads = append(leads, parseTikTokEntry(entry, itemJSON, raw, now))
+	}
+	return leads
+}
+
+// parseTikTokEntry reads one lead. identity is hashed into a stand-in ID when
+// the entry carries none, so retries of it still deduplicate.
+func parseTikTokEntry(entry map[string]any, identity, raw []byte, now time.Time) domain.TikTokLead {
+	fields := normalizeKeys(entry)
+	lead := unidentifiedLead(identity, raw, now)
+
+	if id := firstText(fields, "leadid", "id"); id != "" {
+		lead.TikTokLeadID = id
+	}
+	lead.FormPageID = firstText(fields, "pageid", "formid")
+	lead.Source = firstText(fields, "leadsource", "source")
+	if secs, err := strconv.ParseInt(firstText(fields, "createtime"), 10, 64); err == nil && secs > 0 {
+		t := time.Unix(secs, 0).UTC()
+		lead.LeadCreatedAt = &t
+	}
+
+	// Answers arrive as changes[{field, value}]; fall back to flat keys.
+	type answer struct{ field, value string }
+	var answers []answer
+	if changes, ok := fields["changes"].([]any); ok {
+		for _, item := range changes {
+			if change, ok := item.(map[string]any); ok {
+				c := normalizeKeys(change)
+				answers = append(answers, answer{firstText(c, "field", "name", "key"), textOf(c["value"])})
+			}
+		}
+	}
+
+	var custom []answer
+	for _, a := range answers {
+		switch normalizeKey(a.field) {
+		case "name", "fullname":
+			lead.Name = a.value
+		case "phonenumber", "phone":
+			lead.Phone = a.value
+		case "email", "gender", "address", "scheduledtime":
+		default:
+			custom = append(custom, a)
+		}
+	}
+	if lead.Name == "" {
+		lead.Name = firstText(fields, "name", "fullname")
+	}
+	if lead.Phone == "" {
+		lead.Phone = firstText(fields, "phonenumber", "phone")
+	}
+
+	// The size question has no fixed field name: match the question or the
+	// answer, else take the only custom question there is.
+	for _, a := range custom {
+		q := strings.ToLower(a.field)
+		if strings.Contains(q, "kích thước") || strings.Contains(q, "size") || sizeAnswerPattern.MatchString(a.value) {
+			lead.SizeAnswer = a.value
+			break
+		}
+	}
+	if lead.SizeAnswer == "" && len(custom) == 1 {
+		lead.SizeAnswer = custom[0].value
+	}
+	return lead
+}
+
+var sizeAnswerPattern = regexp.MustCompile(`(?i)\d{2,3}\s*[x×]\s*\d{2,3}|tư vấn thêm`)
+
+func unidentifiedLead(identity, raw []byte, now time.Time) domain.TikTokLead {
+	sum := sha256.Sum256(identity)
+	return domain.TikTokLead{
+		ID:           uuid.New().String(),
+		TikTokLeadID: "unidentified-" + hex.EncodeToString(sum[:16]),
+		RawPayload:   raw,
+		ReceivedAt:   now,
+	}
+}
+
+// decodeObject keeps numbers as written: TikTok IDs exceed float64 precision.
+func decodeObject(body []byte) (map[string]any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil || m == nil || !json.Valid(body) {
+		return nil, false
+	}
+	return m, true
+}
+
+// normalizeKey makes page_id, PageID and pageId equivalent.
+func normalizeKey(k string) string {
+	return strings.ToLower(strings.NewReplacer("_", "", " ", "", "-", "").Replace(k))
+}
+
+func normalizeKeys(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[normalizeKey(k)] = v
+	}
+	return out
+}
+
+func textOf(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(t)
+	case json.Number:
+		return t.String()
+	default:
+		b, _ := json.Marshal(t)
+		return string(b)
+	}
+}
+
+func firstText(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s := textOf(m[k]); s != "" {
+			return s
+		}
+	}
+	return ""
+}

@@ -20,6 +20,9 @@ type Config struct {
 	CloudinaryAPISecret string
 	AdminUsername       string
 	AdminPassword       string
+
+	TikTokWebhookSecret   string
+	TikTokWebhookURLToken string
 }
 
 func Load() (*Config, error) {
@@ -42,6 +45,9 @@ func Load() (*Config, error) {
 		CloudinaryAPISecret: os.Getenv("CLOUDINARY_API_SECRET"),
 		AdminUsername:       os.Getenv("ADMIN_USERNAME"),
 		AdminPassword:       os.Getenv("ADMIN_PASSWORD"),
+
+		TikTokWebhookSecret:   strings.TrimSpace(os.Getenv("TIKTOK_WEBHOOK_SECRET")),
+		TikTokWebhookURLToken: strings.TrimSpace(os.Getenv("TIKTOK_WEBHOOK_URL_TOKEN")),
 	}
 
 	return cfg, nil

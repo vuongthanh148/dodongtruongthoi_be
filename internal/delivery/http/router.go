@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -45,11 +46,25 @@ func corsMiddleware(cfg *config.Config) func(http.Handler) http.Handler {
 	}
 }
 
+// loggerExceptWebhooks is the request logger minus /webhooks/, whose paths and
+// query strings carry secrets. Webhook handlers log their own events.
+func loggerExceptWebhooks(next http.Handler) http.Handler {
+	logged := middleware.Logger(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/webhooks/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		logged.ServeHTTP(w, r)
+	})
+}
+
 func NewRouter(
 	cfg *config.Config,
 	healthHandler *handler.HealthHandler,
 	publicHandler *handler.PublicHandler,
 	adminHandler *handler.AdminHandler,
+	tiktokLeadHandler *handler.TikTokLeadHandler,
 	platformUsecase *usecase.PlatformUsecase,
 ) http.Handler {
 	r := chi.NewRouter()
@@ -57,7 +72,7 @@ func NewRouter(
 	r.Use(corsMiddleware(cfg))
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Logger)
+	r.Use(loggerExceptWebhooks)
 	r.Use(middleware.Timeout(30 * time.Second))
 
 	// Per-IP rate limiters for public endpoints (10 req/min per route).
@@ -67,6 +82,16 @@ func NewRouter(
 	contactMessagesLimiter := authmiddleware.NewRateLimiter(10, time.Minute)
 
 	r.Get("/health", healthHandler.GetHealth)
+
+	// Called by TikTok only. All deliveries share a few source IPs, so the limit
+	// is far looser than for shoppers.
+	tiktokLimiter := authmiddleware.NewRateLimiter(120, time.Minute)
+	r.Group(func(r chi.Router) {
+		r.Use(tiktokLimiter.Middleware())
+		r.HandleFunc("/webhooks/tiktok-leads", tiktokLeadHandler.Receive)
+		r.HandleFunc("/webhooks/tiktok-leads/{token}", tiktokLeadHandler.Receive)
+	})
+
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/health", healthHandler.GetHealth)
 

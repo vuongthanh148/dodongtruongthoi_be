@@ -93,7 +93,10 @@ func main() {
 
 	publicHandler := handler.NewPublicHandler(platformUsecase)
 	adminHandler := handler.NewAdminHandler(platformUsecase)
-	router := httpdelivery.NewRouter(cfg, healthHandler, publicHandler, adminHandler, platformUsecase)
+	tiktokLeadHandler := handler.NewTikTokLeadHandler(
+		usecase.NewTikTokLeadUsecase(postgres.NewTikTokLeadRepository(dbPool)),
+		cfg.TikTokWebhookSecret, cfg.TikTokWebhookURLToken)
+	router := httpdelivery.NewRouter(cfg, healthHandler, publicHandler, adminHandler, tiktokLeadHandler, platformUsecase)
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
@@ -110,6 +113,12 @@ func main() {
 		}
 	}()
 
+	// Render sets this. Requesting our own public URL keeps a free instance from
+	// idling out, because TikTok will not wait for a cold start.
+	if url := os.Getenv("RENDER_EXTERNAL_URL"); url != "" {
+		go keepAwake(url+"/health", 10*time.Minute)
+	}
+
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
@@ -122,6 +131,18 @@ func main() {
 		log.Printf("graceful shutdown failed: %v", err)
 	}
 	log.Println("server stopped")
+}
+
+func keepAwake(url string, every time.Duration) {
+	client := &http.Client{Timeout: 30 * time.Second}
+	for range time.Tick(every) {
+		res, err := client.Get(url)
+		if err != nil {
+			log.Printf("keep-awake ping failed: %v", err)
+			continue
+		}
+		_ = res.Body.Close()
+	}
 }
 
 // bootstrapAdmin creates an initial admin user from env credentials when none

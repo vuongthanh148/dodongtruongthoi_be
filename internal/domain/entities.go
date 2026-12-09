@@ -232,3 +232,17 @@ type AuditLog struct {
 	After      interface{} `json:"after,omitempty"`
 	CreatedAt  time.Time   `json:"created_at"`
 }
+
+// TikTokLead is one lead delivered by TikTok's lead webhook.
+type TikTokLead struct {
+	ID            string
+	TikTokLeadID  string
+	FormPageID    string
+	Source        string
+	Name          string
+	Phone         string
+	SizeAnswer    string
+	RawPayload    []byte
+	LeadCreatedAt *time.Time
+	ReceivedAt    time.Time
+}

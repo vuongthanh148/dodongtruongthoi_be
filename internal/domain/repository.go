@@ -177,3 +177,10 @@ type AuditLogRepository interface {
 	// List returns audit logs newest first, with optional entityType filter
 	List(ctx context.Context, limit int, offset int, entityType *string) ([]AuditLog, error)
 }
+
+// TikTokLeadRepository stores leads delivered by TikTok.
+type TikTokLeadRepository interface {
+	// InsertIgnore stores leads, skipping tiktok_lead_id values already present,
+	// and returns how many rows were new.
+	InsertIgnore(ctx context.Context, leads []TikTokLead) (int, error)
+}

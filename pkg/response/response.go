@@ -27,6 +27,11 @@ func normalizeNilSlice(data any) any {
 	return data
 }
 
+// JSON writes payload as is, for callers that cannot take the envelope.
+func JSON(w http.ResponseWriter, status int, payload any) {
+	writeJSON(w, status, payload)
+}
+
 func Error(w http.ResponseWriter, status int, message string) {
 writeJSON(w, status, envelope{
 "success": false,
