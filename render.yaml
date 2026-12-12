@@ -34,3 +34,7 @@ services:
         sync: false # TikTok app secret; verifies webhook signatures
       - key: TIKTOK_WEBHOOK_URL_TOKEN
         sync: false # random path segment: /webhooks/tiktok-leads/<token>
+      - key: TIKTOK_APP_ID
+        sync: false # TikTok developer app id (Dodong Lead Sync)
+      - key: TIKTOK_APP_SECRET
+        sync: false # TikTok app secret: token exchange, OAuth state, token encryption

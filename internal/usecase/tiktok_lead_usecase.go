@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,10 @@ import (
 // deliberately forgiving: anything unrecognised is still stored raw.
 type TikTokLeadUsecase struct {
 	repo domain.TikTokLeadRepository
+	// AfterIngest, when set, is told how many stored leads in a delivery carry
+	// neither name nor phone (an id-only payload), so they can be completed from
+	// the download API. It must not block.
+	AfterIngest func(unreadable int)
 }
 
 func NewTikTokLeadUsecase(repo domain.TikTokLeadRepository) *TikTokLeadUsecase {
@@ -38,7 +43,18 @@ func (u *TikTokLeadUsecase) Ingest(ctx context.Context, body []byte) error {
 	for _, l := range leads {
 		log.Printf("tiktok lead: id=%q form=%q created=%v", l.TikTokLeadID, l.FormPageID, l.LeadCreatedAt)
 	}
-	log.Printf("tiktok delivery: leads=%d new=%d", len(leads), inserted)
+	log.Printf("tiktok delivery: leads=%d new=%d shape=%s", len(leads), inserted, payloadShape(body))
+	if u.AfterIngest != nil {
+		unreadable := 0
+		for _, l := range leads {
+			if l.Name == "" && l.Phone == "" {
+				unreadable++
+			}
+		}
+		if unreadable > 0 {
+			u.AfterIngest(unreadable)
+		}
+	}
 	return nil
 }
 
@@ -77,19 +93,38 @@ func parseTikTokEntry(entry map[string]any, identity, raw []byte, now time.Time)
 	fields := normalizeKeys(entry)
 	lead := unidentifiedLead(identity, raw, now)
 
+	// Lead API shape: {"meta_data": {lead_id, page_id, ...}, "lead_data": {...}}.
+	// Fold meta_data into the flat fields; lead_data becomes the answers.
+	if meta, ok := fields["metadata"].(map[string]any); ok {
+		for k, v := range normalizeKeys(meta) {
+			if _, taken := fields[k]; !taken {
+				fields[k] = v
+			}
+		}
+	}
+
 	if id := firstText(fields, "leadid", "id"); id != "" {
 		lead.TikTokLeadID = id
 	}
 	lead.FormPageID = firstText(fields, "pageid", "formid")
 	lead.Source = firstText(fields, "leadsource", "source")
-	if secs, err := strconv.ParseInt(firstText(fields, "createtime"), 10, 64); err == nil && secs > 0 {
-		t := time.Unix(secs, 0).UTC()
+	if t, ok := parseLeadTime(firstText(fields, "createtime", "createdtime")); ok {
 		lead.LeadCreatedAt = &t
 	}
 
 	// Answers arrive as changes[{field, value}]; fall back to flat keys.
 	type answer struct{ field, value string }
 	var answers []answer
+	if data, ok := fields["leaddata"].(map[string]any); ok {
+		keys := make([]string, 0, len(data))
+		for k := range data {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			answers = append(answers, answer{k, textOf(data[k])})
+		}
+	}
 	if changes, ok := fields["changes"].([]any); ok {
 		for _, item := range changes {
 			if change, ok := item.(map[string]any); ok {
@@ -106,7 +141,8 @@ func parseTikTokEntry(entry map[string]any, identity, raw []byte, now time.Time)
 			lead.Name = a.value
 		case "phonenumber", "phone":
 			lead.Phone = a.value
-		case "email", "gender", "address", "scheduledtime":
+		case "email", "gender", "address", "scheduledtime", "city", "country", "province",
+			"provincestate", "state", "firstname", "surname", "lastname", "birthday", "zipcode", "tiktok":
 		default:
 			custom = append(custom, a)
 		}
@@ -131,6 +167,24 @@ func parseTikTokEntry(entry map[string]any, identity, raw []byte, now time.Time)
 		lead.SizeAnswer = custom[0].value
 	}
 	return lead
+}
+
+// parseLeadTime reads a unix timestamp or "2006-01-02 15:04:05(UTC+00:00)" (UTC).
+func parseLeadTime(v string) (time.Time, bool) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return time.Time{}, false
+	}
+	if secs, err := strconv.ParseInt(v, 10, 64); err == nil && secs > 0 {
+		return time.Unix(secs, 0).UTC(), true
+	}
+	if i := strings.Index(v, "("); i > 0 {
+		v = strings.TrimSpace(v[:i])
+	}
+	if t, err := time.ParseInLocation("2006-01-02 15:04:05", v, time.UTC); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
 }
 
 var sizeAnswerPattern = regexp.MustCompile(`(?i)\d{2,3}\s*[x×]\s*\d{2,3}|tư vấn thêm`)

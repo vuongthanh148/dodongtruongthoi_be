@@ -191,4 +191,18 @@ type TikTokLeadRepository interface {
 	Update(ctx context.Context, id string, status, note *string) (TikTokLead, error)
 	// Delete removes a lead for good, or returns ErrNotFound.
 	Delete(ctx context.Context, id string) error
+	// FillMissing completes rows that were stored without name and phone (an
+	// id-only delivery) from fuller data for the same TikTok lead id. Rows that
+	// already have a name or phone are left alone. Returns rows changed.
+	FillMissing(ctx context.Context, leads []TikTokLead) (int, error)
+}
+
+// TikTokConnectionRepository keeps the single TikTok authorization row.
+type TikTokConnectionRepository interface {
+	// Get returns the connection; ok is false before anyone has authorized.
+	Get(ctx context.Context) (conn TikTokConnection, ok bool, err error)
+	// SaveToken replaces the token and clears any subscription state.
+	SaveToken(ctx context.Context, c TikTokConnection) error
+	SaveSubscription(ctx context.Context, subscriptionID string, at time.Time) error
+	SaveHealth(ctx context.Context, ok bool, errText string, at time.Time) error
 }

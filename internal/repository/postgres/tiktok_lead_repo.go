@@ -112,3 +112,28 @@ func (r *TikTokLeadRepository) Delete(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+func (r *TikTokLeadRepository) FillMissing(ctx context.Context, leads []domain.TikTokLead) (int, error) {
+	const query = `UPDATE tiktok_leads SET
+		name = $2, phone = $3, size_answer = CASE WHEN size_answer = '' THEN $4 ELSE size_answer END,
+		form_page_id = CASE WHEN form_page_id = '' THEN $5 ELSE form_page_id END,
+		lead_created_at = COALESCE(lead_created_at, $6)
+		WHERE tiktok_lead_id = $1 AND name = '' AND phone = ''`
+
+	batch := &pgx.Batch{}
+	for _, l := range leads {
+		batch.Queue(query, l.TikTokLeadID, l.Name, l.Phone, l.SizeAnswer, l.FormPageID, l.LeadCreatedAt)
+	}
+	results := r.pool.SendBatch(ctx, batch)
+	defer results.Close()
+
+	changed := 0
+	for range leads {
+		tag, err := results.Exec()
+		if err != nil {
+			return 0, err
+		}
+		changed += int(tag.RowsAffected())
+	}
+	return changed, results.Close()
+}

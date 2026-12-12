@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/config"
@@ -19,6 +20,7 @@ import (
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/domain"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/database"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/storage"
+	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/tiktok"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/repository/postgres"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/usecase"
 )
@@ -96,7 +98,13 @@ func main() {
 	tiktokLeadUsecase := usecase.NewTikTokLeadUsecase(postgres.NewTikTokLeadRepository(dbPool))
 	tiktokLeadHandler := handler.NewTikTokLeadHandler(tiktokLeadUsecase, cfg.TikTokWebhookSecret, cfg.TikTokWebhookURLToken)
 	adminTikTokLeadHandler := handler.NewAdminTikTokLeadHandler(tiktokLeadUsecase)
-	router := httpdelivery.NewRouter(cfg, healthHandler, publicHandler, adminHandler, tiktokLeadHandler, adminTikTokLeadHandler, platformUsecase)
+
+	tiktokSync, err := newTikTokSync(cfg, dbPool, tiktokLeadUsecase)
+	if err != nil {
+		log.Fatalf("failed to set up tiktok sync: %v", err)
+	}
+	router := httpdelivery.NewRouter(cfg, healthHandler, publicHandler, adminHandler, tiktokLeadHandler,
+		adminTikTokLeadHandler, handler.NewTikTokOAuthHandler(tiktokSync), handler.NewAdminTikTokSyncHandler(tiktokSync), platformUsecase)
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
@@ -119,6 +127,10 @@ func main() {
 		go keepAwake(url+"/health", 10*time.Minute)
 	}
 
+	healthCtx, stopHealth := context.WithCancel(context.Background())
+	defer stopHealth()
+	go tiktokSync.RunHealthLoop(healthCtx, 2*time.Minute, 24*time.Hour)
+
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
@@ -131,6 +143,27 @@ func main() {
 		log.Printf("graceful shutdown failed: %v", err)
 	}
 	log.Println("server stopped")
+}
+
+// newTikTokSync wires lead sync. Without TIKTOK_APP_SECRET the token cannot be
+// encrypted, so a placeholder key is used and authorizing answers "not configured".
+func newTikTokSync(cfg *config.Config, pool *pgxpool.Pool, leads *usecase.TikTokLeadUsecase) (*usecase.TikTokSyncUsecase, error) {
+	secret := cfg.TikTokAppSecret
+	boxKey := secret
+	if boxKey == "" {
+		boxKey = "unconfigured"
+	}
+	box, err := tiktok.NewBox(boxKey)
+	if err != nil {
+		return nil, err
+	}
+	sync := usecase.NewTikTokSyncUsecase(usecase.TikTokSyncConfig{
+		AppID: cfg.TikTokAppID, AppSecret: secret, PublicURL: cfg.PublicURL, URLToken: cfg.TikTokWebhookURLToken,
+		LibraryID: cfg.TikTokLibraryID, FormPageID: cfg.TikTokFormPageID,
+	}, tiktok.NewClient(cfg.TikTokAPIBase, cfg.TikTokAppID, secret),
+		postgres.NewTikTokConnectionRepository(pool), postgres.NewTikTokLeadRepository(pool), box)
+	leads.AfterIngest = sync.QueueFill
+	return sync, nil
 }
 
 func keepAwake(url string, every time.Duration) {

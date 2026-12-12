@@ -23,6 +23,15 @@ type Config struct {
 
 	TikTokWebhookSecret   string
 	TikTokWebhookURLToken string
+
+	// Lead sync (OAuth, download, subscription). The app secret also signs the
+	// OAuth state and keys the stored token's encryption.
+	TikTokAppID      string
+	TikTokAppSecret  string
+	TikTokAPIBase    string
+	TikTokLibraryID  string
+	TikTokFormPageID string
+	PublicURL        string // this API's public https URL, no trailing slash
 }
 
 func Load() (*Config, error) {
@@ -48,9 +57,31 @@ func Load() (*Config, error) {
 
 		TikTokWebhookSecret:   strings.TrimSpace(os.Getenv("TIKTOK_WEBHOOK_SECRET")),
 		TikTokWebhookURLToken: strings.TrimSpace(os.Getenv("TIKTOK_WEBHOOK_URL_TOKEN")),
+
+		TikTokAppID:      strings.TrimSpace(os.Getenv("TIKTOK_APP_ID")),
+		TikTokAppSecret:  strings.TrimSpace(os.Getenv("TIKTOK_APP_SECRET")),
+		TikTokAPIBase:    strings.TrimSpace(os.Getenv("TIKTOK_API_BASE")),
+		TikTokLibraryID:  getEnv("TIKTOK_LIBRARY_ID", "7316012341567570177"),
+		TikTokFormPageID: getEnv("TIKTOK_FORM_PAGE_ID", "7316012341567602945"),
+		PublicURL: strings.TrimRight(firstNonEmpty(os.Getenv("API_PUBLIC_URL"), os.Getenv("RENDER_EXTERNAL_URL"),
+			"https://dodongtruongthoi-api.onrender.com"), "/"),
+	}
+
+	// TikTok signs lead webhooks with the app secret; one value serves both.
+	if cfg.TikTokWebhookSecret == "" {
+		cfg.TikTokWebhookSecret = cfg.TikTokAppSecret
 	}
 
 	return cfg, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func getEnv(key, fallback string) string {

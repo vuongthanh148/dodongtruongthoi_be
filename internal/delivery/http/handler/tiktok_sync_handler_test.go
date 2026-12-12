@@ -1,0 +1,151 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/vuongthanh148/dodongtruongthoi_be/internal/domain"
+	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/tiktok"
+	"github.com/vuongthanh148/dodongtruongthoi_be/internal/usecase"
+)
+
+type stubAPI struct{ exchanged int }
+
+func (s *stubAPI) ExchangeCode(context.Context, string) (tiktok.Token, error) {
+	s.exchanged++
+	return tiktok.Token{AccessToken: "tok-plain"}, nil
+}
+func (*stubAPI) ListLibraries(context.Context, string) ([]tiktok.Library, error) { return nil, nil }
+func (*stubAPI) LeadTask(context.Context, string, string, string, string) (string, string, error) {
+	return "", "", nil
+}
+func (*stubAPI) DownloadLeads(context.Context, string, string, string) ([]byte, error) {
+	return nil, nil
+}
+func (*stubAPI) MockLead(context.Context, string, string, string, bool) error { return nil }
+func (*stubAPI) Subscribe(context.Context, string, string, string) (string, error) {
+	return "", nil
+}
+func (*stubAPI) Subscriptions(context.Context) ([]tiktok.Subscription, error) { return nil, nil }
+func (*stubAPI) Unsubscribe(context.Context, string) error                    { return nil }
+
+type stubConn struct{ saved *domain.TikTokConnection }
+
+func (s *stubConn) Get(context.Context) (domain.TikTokConnection, bool, error) {
+	if s.saved == nil {
+		return domain.TikTokConnection{}, false, nil
+	}
+	return *s.saved, true, nil
+}
+func (s *stubConn) SaveToken(_ context.Context, c domain.TikTokConnection) error {
+	s.saved = &c
+	return nil
+}
+func (*stubConn) SaveSubscription(context.Context, string, time.Time) error { return nil }
+func (*stubConn) SaveHealth(context.Context, bool, string, time.Time) error { return nil }
+
+type plainBox struct{}
+
+func (plainBox) Seal(s string) (string, error) { return "sealed(" + s + ")", nil }
+func (plainBox) Open(s string) (string, error) { return s, nil }
+
+func newSyncHTTP(appID string) (*stubAPI, *stubConn, *usecase.TikTokSyncUsecase, http.Handler) {
+	api, conn := &stubAPI{}, &stubConn{}
+	u := usecase.NewTikTokSyncUsecase(usecase.TikTokSyncConfig{
+		AppID: appID, AppSecret: "sec", PublicURL: "https://api.example", LibraryID: "L", FormPageID: "P",
+	}, api, conn, &fakeLeadRepo{leads: map[string]domain.TikTokLead{}}, plainBox{})
+	r := chi.NewRouter()
+	r.Get("/oauth/tiktok/callback", NewTikTokOAuthHandler(u).Callback)
+	admin := NewAdminTikTokSyncHandler(u)
+	r.Get("/tiktok/status", admin.Status)
+	r.Get("/tiktok/authorize-url", admin.AuthorizeURL)
+	return api, conn, u, r
+}
+
+func validStateFrom(t *testing.T, u *usecase.TikTokSyncUsecase) string {
+	t.Helper()
+	link, err := u.AuthorizeURL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, _ := url.Parse(link)
+	return parsed.Query().Get("state")
+}
+
+func TestOAuthCallbackRejectsBadStateWithoutCallingTikTok(t *testing.T) {
+	api, conn, _, h := newSyncHTTP("app1")
+	w := do(h, "GET", "/oauth/tiktok/callback?auth_code=abc&state=forged.123", "", nil)
+	if w.Code != 400 || api.exchanged != 0 || conn.saved != nil {
+		t.Fatalf("code=%d exchanged=%d saved=%v", w.Code, api.exchanged, conn.saved != nil)
+	}
+	if strings.Contains(w.Body.String(), "abc") || strings.Contains(w.Body.String(), "forged") {
+		t.Fatal("page echoes request values")
+	}
+}
+
+func TestOAuthCallbackStoresTokenOnValidState(t *testing.T) {
+	api, conn, u, h := newSyncHTTP("app1")
+	state := validStateFrom(t, u)
+	w := do(h, "GET", "/oauth/tiktok/callback?auth_code=abc&state="+url.QueryEscape(state), "", nil)
+	if w.Code != 200 || api.exchanged != 1 || conn.saved == nil {
+		t.Fatalf("code=%d exchanged=%d body=%s", w.Code, api.exchanged, w.Body)
+	}
+	if w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "tok-plain") {
+		t.Fatalf("headers/body: %v %s", w.Header(), w.Body)
+	}
+	// The same link also accepts the code under TikTok's alternative name.
+	w = do(h, "GET", "/oauth/tiktok/callback?code=zzz&state="+url.QueryEscape(state), "", nil)
+	if w.Code != 200 || api.exchanged != 2 {
+		t.Fatalf("code param: %d %d", w.Code, api.exchanged)
+	}
+}
+
+func TestOAuthCallbackWhenAppNotConfigured(t *testing.T) {
+	_, _, _, h := newSyncHTTP("")
+	if w := do(h, "GET", "/oauth/tiktok/callback?auth_code=a&state=b", "", nil); w.Code == 200 {
+		t.Fatalf("unconfigured app answered %d", w.Code)
+	}
+	if w := do(h, "GET", "/tiktok/authorize-url", "", nil); w.Code != 503 {
+		t.Fatalf("authorize-url without app id: %d", w.Code)
+	}
+}
+
+func TestAdminStatusAndAuthorizeURL(t *testing.T) {
+	_, _, _, h := newSyncHTTP("app1")
+	w := do(h, "GET", "/tiktok/authorize-url", "", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "redirect_url") ||
+		!strings.Contains(w.Body.String(), "https://api.example/oauth/tiktok/callback") {
+		t.Fatalf("authorize-url: %d %s", w.Code, w.Body)
+	}
+	w = do(h, "GET", "/tiktok/status", "", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"connected":false`) || strings.Contains(w.Body.String(), "token") {
+		t.Fatalf("status: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestWebhookWithIdOnlyLeadQueuesCompletion(t *testing.T) {
+	repo := &fakeLeadRepo{leads: map[string]domain.TikTokLead{}}
+	uc := usecase.NewTikTokLeadUsecase(repo)
+	var queued int
+	uc.AfterIngest = func(n int) { queued += n }
+	r := chi.NewRouter()
+	r.HandleFunc("/webhooks/tiktok-leads", NewTikTokLeadHandler(uc, testSecret, "").Receive)
+
+	idOnly := `{"meta_data":{"lead_id":"9001","page_id":"7316012341567602945"}}`
+	if w := do(r, "POST", base, idOnly, map[string]string{"X-Open-Signature": sign(idOnly)}); w.Code != 200 || queued != 1 {
+		t.Fatalf("id-only: code=%d queued=%d", w.Code, queued)
+	}
+	complete := `{"meta_data":{"lead_id":"9002","page_id":"7316012341567602945"},"lead_data":{"phone_number":"0900000009"}}`
+	if w := do(r, "POST", base, complete, map[string]string{"X-Open-Signature": sign(complete)}); w.Code != 200 || queued != 1 {
+		t.Fatalf("complete lead must not queue: code=%d queued=%d", w.Code, queued)
+	}
+	if repo.leads["9002"].Phone != "0900000009" || repo.leads["9001"].TikTokLeadID != "9001" {
+		t.Fatalf("stored: %+v", repo.leads)
+	}
+}

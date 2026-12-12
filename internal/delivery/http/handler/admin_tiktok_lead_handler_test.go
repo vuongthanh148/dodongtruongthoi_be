@@ -177,3 +177,5 @@ func TestAdminLeadUnreadableFlag(t *testing.T) {
 		t.Fatalf("unreadable not flagged: %+v", out)
 	}
 }
+
+func (r *adminLeadRepo) FillMissing(context.Context, []domain.TikTokLead) (int, error) { return 0, nil }
