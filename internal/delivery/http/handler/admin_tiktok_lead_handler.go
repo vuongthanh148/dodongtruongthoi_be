@@ -32,6 +32,7 @@ type tiktokLeadJSON struct {
 	Name            string     `json:"name"`
 	Phone           string     `json:"phone"`
 	SizeAnswer      string     `json:"size_answer"`
+	City            string     `json:"city"`
 	Status          string     `json:"status"`
 	Note            string     `json:"note"`
 	StatusChangedAt *time.Time `json:"status_changed_at"`
@@ -47,7 +48,7 @@ type tiktokLeadJSON struct {
 func toTikTokLeadJSON(l domain.TikTokLead, detail bool) tiktokLeadJSON {
 	out := tiktokLeadJSON{
 		ID: l.ID, FormPageID: l.FormPageID, Source: l.Source, Name: l.Name, Phone: l.Phone,
-		SizeAnswer: l.SizeAnswer, Status: l.Status, Note: l.Note, StatusChangedAt: l.StatusChangedAt,
+		SizeAnswer: l.SizeAnswer, City: l.City, Status: l.Status, Note: l.Note, StatusChangedAt: l.StatusChangedAt,
 		LeadCreatedAt: l.LeadCreatedAt, ReceivedAt: l.ReceivedAt,
 		Unreadable: strings.TrimSpace(l.Name) == "" && strings.TrimSpace(l.Phone) == "",
 	}

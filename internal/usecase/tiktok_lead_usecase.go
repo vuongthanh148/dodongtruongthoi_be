@@ -141,7 +141,9 @@ func parseTikTokEntry(entry map[string]any, identity, raw []byte, now time.Time)
 			lead.Name = a.value
 		case "phonenumber", "phone":
 			lead.Phone = a.value
-		case "email", "gender", "address", "scheduledtime", "city", "country", "province",
+		case "city":
+			lead.City = a.value
+		case "email", "gender", "address", "scheduledtime", "country", "province",
 			"provincestate", "state", "firstname", "surname", "lastname", "birthday", "zipcode", "tiktok":
 		default:
 			custom = append(custom, a)

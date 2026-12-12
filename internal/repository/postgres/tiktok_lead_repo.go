@@ -21,14 +21,14 @@ func NewTikTokLeadRepository(pool *pgxpool.Pool) *TikTokLeadRepository {
 // InsertIgnore writes all leads in one round trip (a delivery may batch many).
 func (r *TikTokLeadRepository) InsertIgnore(ctx context.Context, leads []domain.TikTokLead) (int, error) {
 	const query = `INSERT INTO tiktok_leads
-	(id, tiktok_lead_id, form_page_id, source, name, phone, size_answer, raw_payload, lead_created_at, received_at)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	(id, tiktok_lead_id, form_page_id, source, name, phone, size_answer, raw_payload, lead_created_at, received_at, city)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	ON CONFLICT (tiktok_lead_id) DO NOTHING`
 
 	batch := &pgx.Batch{}
 	for _, l := range leads {
 		batch.Queue(query, l.ID, l.TikTokLeadID, l.FormPageID, l.Source, l.Name, l.Phone,
-			l.SizeAnswer, string(l.RawPayload), l.LeadCreatedAt, l.ReceivedAt)
+			l.SizeAnswer, string(l.RawPayload), l.LeadCreatedAt, l.ReceivedAt, l.City)
 	}
 
 	results := r.pool.SendBatch(ctx, batch)
@@ -45,12 +45,12 @@ func (r *TikTokLeadRepository) InsertIgnore(ctx context.Context, leads []domain.
 	return inserted, results.Close()
 }
 
-const tiktokLeadColumns = `id, tiktok_lead_id, form_page_id, source, name, phone, size_answer,
+const tiktokLeadColumns = `id, tiktok_lead_id, form_page_id, source, name, phone, size_answer, city,
 	status, note, status_changed_at, lead_created_at, received_at`
 
 func scanTikTokLead(row pgx.Row, withRaw bool) (domain.TikTokLead, error) {
 	var l domain.TikTokLead
-	dest := []any{&l.ID, &l.TikTokLeadID, &l.FormPageID, &l.Source, &l.Name, &l.Phone, &l.SizeAnswer,
+	dest := []any{&l.ID, &l.TikTokLeadID, &l.FormPageID, &l.Source, &l.Name, &l.Phone, &l.SizeAnswer, &l.City,
 		&l.Status, &l.Note, &l.StatusChangedAt, &l.LeadCreatedAt, &l.ReceivedAt}
 	if withRaw {
 		dest = append(dest, &l.RawPayload)
@@ -116,13 +116,14 @@ func (r *TikTokLeadRepository) Delete(ctx context.Context, id string) error {
 func (r *TikTokLeadRepository) FillMissing(ctx context.Context, leads []domain.TikTokLead) (int, error) {
 	const query = `UPDATE tiktok_leads SET
 		name = $2, phone = $3, size_answer = CASE WHEN size_answer = '' THEN $4 ELSE size_answer END,
+		city = CASE WHEN city = '' THEN $7 ELSE city END,
 		form_page_id = CASE WHEN form_page_id = '' THEN $5 ELSE form_page_id END,
 		lead_created_at = COALESCE(lead_created_at, $6)
 		WHERE tiktok_lead_id = $1 AND name = '' AND phone = ''`
 
 	batch := &pgx.Batch{}
 	for _, l := range leads {
-		batch.Queue(query, l.TikTokLeadID, l.Name, l.Phone, l.SizeAnswer, l.FormPageID, l.LeadCreatedAt)
+		batch.Queue(query, l.TikTokLeadID, l.Name, l.Phone, l.SizeAnswer, l.FormPageID, l.LeadCreatedAt, l.City)
 	}
 	results := r.pool.SendBatch(ctx, batch)
 	defer results.Close()

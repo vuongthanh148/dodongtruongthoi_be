@@ -324,7 +324,7 @@ func TestImportInsertsMissingAndFillCompletesIdOnlyRows(t *testing.T) {
 	}
 	got := leads.leads["7002"]
 	if got.Phone != "0900000002" || got.SizeAnswer != "" || got.LeadCreatedAt == nil ||
-		got.FormPageID != "7316012341567602945" || got.Name != "" {
+		got.FormPageID != "7316012341567602945" || got.Name != "" || got.City != "Hue" {
 		t.Fatalf("organic lead mapped wrong (city must not become size): %+v", got)
 	}
 }
@@ -363,7 +363,7 @@ func TestWebhookLeadDataShapeParses(t *testing.T) {
 	body := []byte(`{"meta_data":{"lead_id":7126711421177430274,"page_id":7316012341567602945,"create_time":"2026-12-12 05:00:00","lead_source":"INSTANT_FORM"},` +
 		`"lead_data":{"name":"Jane Doe","phone_number":"0900000003","City":"Da Nang"}}`)
 	l := parseTikTokDelivery(body, time.Now())[0]
-	if l.TikTokLeadID != "7126711421177430274" || l.FormPageID != "7316012341567602945" || l.Source != "INSTANT_FORM" ||
+	if l.City != "Da Nang" || l.TikTokLeadID != "7126711421177430274" || l.FormPageID != "7316012341567602945" || l.Source != "INSTANT_FORM" ||
 		l.Name != "Jane Doe" || l.Phone != "0900000003" || l.SizeAnswer != "" || l.LeadCreatedAt == nil {
 		t.Fatalf("%+v", l)
 	}

@@ -74,7 +74,7 @@ func newAdminLeads() (*adminLeadRepo, http.Handler) {
 	repo := &adminLeadRepo{leads: map[string]domain.TikTokLead{
 		leadID: {
 			ID: leadID, TikTokLeadID: "synthetic-1", Name: "MAU THU 01", Phone: "0900000001",
-			SizeAnswer: "127×237", Status: domain.TikTokLeadNew, RawPayload: []byte(`{"secret":"raw"}`),
+			SizeAnswer: "127×237", City: "Hà Nội", Status: domain.TikTokLeadNew, RawPayload: []byte(`{"secret":"raw"}`),
 			ReceivedAt: time.Now(),
 		},
 	}}
@@ -99,6 +99,9 @@ func TestAdminLeadsListOmitsRawPayloadAndFiltersStatus(t *testing.T) {
 	w := call(h, "GET", "/tiktok-leads", "")
 	if w.Code != 200 || strings.Contains(w.Body.String(), "raw_payload") || strings.Contains(w.Body.String(), "secret") {
 		t.Fatalf("list: %d %s", w.Code, w.Body)
+	}
+	if !strings.Contains(w.Body.String(), `"city":"Hà Nội"`) {
+		t.Fatalf("city missing: %s", w.Body)
 	}
 	if !strings.Contains(w.Body.String(), `"status":"new"`) {
 		t.Fatalf("status missing: %s", w.Body)

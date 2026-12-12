@@ -225,3 +225,15 @@ func TestWebhookWithNoSecretOrTokenStaysClosed(t *testing.T) {
 		t.Fatalf("code %d", w.Code)
 	}
 }
+
+func TestWebhookKeepsCityOutOfTheSizeColumn(t *testing.T) {
+	repo, h := newTikTok(testSecret, "")
+	body := `{"object":1,"entry":[{"id":601,"page_id":7316012341567602945,"lead_source":"INSTANT_FORM","changes":[{"field":"phone_number","value":"0900000060"},{"field":"city","value":"Hải Phòng"}]}]}`
+	if w := do(h, "POST", base, body, map[string]string{"X-Open-Signature": sign(body)}); w.Code != 200 {
+		t.Fatalf("code %d", w.Code)
+	}
+	l := repo.leads["601"]
+	if l.City != "Hải Phòng" || l.SizeAnswer != "" || l.Phone != "0900000060" {
+		t.Fatalf("%+v", l)
+	}
+}

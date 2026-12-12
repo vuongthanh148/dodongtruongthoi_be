@@ -242,6 +242,7 @@ type TikTokLead struct {
 	Name          string
 	Phone         string
 	SizeAnswer    string
+	City          string
 	RawPayload    []byte
 	LeadCreatedAt *time.Time
 	ReceivedAt    time.Time
