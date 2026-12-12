@@ -21,7 +21,7 @@ type Config struct {
 	AdminUsername       string
 	AdminPassword       string
 
-	TikTokWebhookSecret   string
+	TikTokWebhookSecret   string // legacy extra signing secret; TikTok signs with the app secret
 	TikTokWebhookURLToken string
 
 	// Lead sync (OAuth, download, subscription). The app secret also signs the
@@ -65,11 +65,6 @@ func Load() (*Config, error) {
 		TikTokFormPageID: getEnv("TIKTOK_FORM_PAGE_ID", "7316012341567602945"),
 		PublicURL: strings.TrimRight(firstNonEmpty(os.Getenv("API_PUBLIC_URL"), os.Getenv("RENDER_EXTERNAL_URL"),
 			"https://dodongtruongthoi-api.onrender.com"), "/"),
-	}
-
-	// TikTok signs lead webhooks with the app secret; one value serves both.
-	if cfg.TikTokWebhookSecret == "" {
-		cfg.TikTokWebhookSecret = cfg.TikTokAppSecret
 	}
 
 	return cfg, nil

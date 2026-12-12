@@ -2,6 +2,10 @@ package handler
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"net/url"
 	"strings"
@@ -147,5 +151,77 @@ func TestWebhookWithIdOnlyLeadQueuesCompletion(t *testing.T) {
 	}
 	if repo.leads["9002"].Phone != "0900000009" || repo.leads["9001"].TikTokLeadID != "9001" {
 		t.Fatalf("stored: %+v", repo.leads)
+	}
+}
+
+func signWith(secret, msg string) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte(msg))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func TestWebhookVerifiesWithAppSecretAndLegacyWebhookSecret(t *testing.T) {
+	const appSecret, legacy = "the-app-secret", "random-webhook-secret"
+	repo := &fakeLeadRepo{leads: map[string]domain.TikTokLead{}}
+	uc := usecase.NewTikTokLeadUsecase(repo)
+	r := chi.NewRouter()
+	r.HandleFunc("/webhooks/tiktok-leads", NewTikTokLeadHandler(uc, appSecret, "").AlsoAccept(legacy, "", appSecret).Receive)
+
+	body := `{"object":1,"entry":[{"id":501,"page_id":7316012341567602945,"changes":[{"field":"phone_number","value":"0900000050"}]}]}`
+	for name, sig := range map[string]string{
+		"app secret":    signWith(appSecret, body),
+		"legacy secret": signWith(legacy, body),
+	} {
+		if w := do(r, "POST", base, body, map[string]string{"X-Open-Signature": sig}); w.Code != 200 {
+			t.Errorf("%s rejected: %d", name, w.Code)
+		}
+	}
+	for name, sig := range map[string]string{
+		"unknown secret": signWith("someone-else", body),
+		"empty":          "",
+		"body tampered":  signWith(appSecret, body+" "),
+	} {
+		if w := do(r, "POST", base, body, map[string]string{"X-Open-Signature": sig}); w.Code != 401 {
+			t.Errorf("%s accepted: %d", name, w.Code)
+		}
+	}
+	if w := do(r, "POST", base, body, nil); w.Code != 401 {
+		t.Errorf("unsigned accepted: %d", w.Code)
+	}
+}
+
+func TestWebhookAcceptsBase64DigestAndTimestampedMessage(t *testing.T) {
+	const secret = "app-secret-2"
+	repo := &fakeLeadRepo{leads: map[string]domain.TikTokLead{}}
+	r := chi.NewRouter()
+	r.HandleFunc("/webhooks/tiktok-leads", NewTikTokLeadHandler(usecase.NewTikTokLeadUsecase(repo), secret, "").Receive)
+	body := `{"object":1,"entry":[{"id":502,"changes":[]}],"time":1765300000}`
+
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(body))
+	b64 := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	if w := do(r, "POST", base, body, map[string]string{"X-Open-Signature": b64}); w.Code != 200 {
+		t.Errorf("base64 digest rejected: %d", w.Code)
+	}
+
+	ts := "1765300000"
+	if w := do(r, "POST", base, body, map[string]string{
+		"X-Open-Signature": signWith(secret, ts+"."+body), "X-Open-Timestamp": ts,
+	}); w.Code != 200 {
+		t.Errorf("timestamp.body rejected: %d", w.Code)
+	}
+	// A timestamp header alone, with a signature over the plain body that does not match, still fails.
+	if w := do(r, "POST", base, body, map[string]string{
+		"X-Open-Signature": signWith("wrong", body), "X-Open-Timestamp": ts,
+	}); w.Code != 401 {
+		t.Errorf("wrong secret accepted: %d", w.Code)
+	}
+}
+
+func TestWebhookWithNoSecretOrTokenStaysClosed(t *testing.T) {
+	r := chi.NewRouter()
+	r.HandleFunc("/webhooks/tiktok-leads", NewTikTokLeadHandler(usecase.NewTikTokLeadUsecase(&fakeLeadRepo{leads: map[string]domain.TikTokLead{}}), "", "").Receive)
+	if w := do(r, "POST", base, `{}`, nil); w.Code != 503 {
+		t.Fatalf("code %d", w.Code)
 	}
 }

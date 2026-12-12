@@ -96,7 +96,7 @@ func main() {
 	publicHandler := handler.NewPublicHandler(platformUsecase)
 	adminHandler := handler.NewAdminHandler(platformUsecase)
 	tiktokLeadUsecase := usecase.NewTikTokLeadUsecase(postgres.NewTikTokLeadRepository(dbPool))
-	tiktokLeadHandler := handler.NewTikTokLeadHandler(tiktokLeadUsecase, cfg.TikTokWebhookSecret, cfg.TikTokWebhookURLToken)
+	tiktokLeadHandler := handler.NewTikTokLeadHandler(tiktokLeadUsecase, cfg.TikTokAppSecret, cfg.TikTokWebhookURLToken).AlsoAccept(cfg.TikTokWebhookSecret)
 	adminTikTokLeadHandler := handler.NewAdminTikTokLeadHandler(tiktokLeadUsecase)
 
 	tiktokSync, err := newTikTokSync(cfg, dbPool, tiktokLeadUsecase)

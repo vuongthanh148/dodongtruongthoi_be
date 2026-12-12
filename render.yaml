@@ -31,7 +31,7 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: TIKTOK_WEBHOOK_SECRET
-        sync: false # TikTok app secret; verifies webhook signatures
+        sync: false # optional/legacy, leave empty: webhooks are verified with TIKTOK_APP_SECRET
       - key: TIKTOK_WEBHOOK_URL_TOKEN
         sync: false # random path segment: /webhooks/tiktok-leads/<token>
       - key: TIKTOK_APP_ID

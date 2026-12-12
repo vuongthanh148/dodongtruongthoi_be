@@ -207,14 +207,35 @@ func (c *Client) DownloadLeads(ctx context.Context, token, libraryID, taskID str
 	return raw, nil
 }
 
-// MockLead creates (or, with remove, deletes) the one test lead of a form.
+// MockLead creates the form's test lead (TikTok allows one per form) or, with
+// remove, deletes it. Deleting needs the lead's id, which is looked up first.
 func (c *Client) MockLead(ctx context.Context, token, libraryID, pageID string, remove bool) error {
-	path := "/page/lead/mock/create/"
-	if remove {
-		path = "/page/lead/mock/delete/"
+	if !remove {
+		_, err := c.call(ctx, http.MethodPost, "/page/lead/mock/create/", nil,
+			map[string]string{"lead_source": "INSTANT_FORM", "library_id": libraryID, "page_id": pageID}, token)
+		return err
 	}
-	_, err := c.call(ctx, http.MethodPost, path, nil,
-		map[string]string{"lead_source": "INSTANT_FORM", "library_id": libraryID, "page_id": pageID}, token)
+
+	data, err := c.call(ctx, http.MethodGet, "/page/lead/mock/get/", url.Values{
+		"lead_source": {"INSTANT_FORM"}, "library_id": {libraryID}, "page_id": {pageID},
+	}, nil, token)
+	if err != nil {
+		return err
+	}
+	var got struct {
+		MetaData struct {
+			LeadID json.RawMessage `json:"lead_id"`
+		} `json:"meta_data"`
+	}
+	leadID := ""
+	if json.Unmarshal(data, &got) == nil {
+		leadID = strings.Trim(strings.TrimSpace(string(got.MetaData.LeadID)), `"`)
+	}
+	if leadID == "" || leadID == "null" {
+		return errors.New("tiktok has no test lead for this form")
+	}
+	_, err = c.call(ctx, http.MethodPost, "/page/lead/mock/delete/", nil,
+		map[string]string{"library_id": libraryID, "lead_id": leadID}, token)
 	return err
 }
 

@@ -1,7 +1,9 @@
 package http
 
 import (
+	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -90,6 +92,16 @@ func NewRouter(
 	refreshLimiter := authmiddleware.NewRateLimiter(60, 15*time.Minute)
 
 	r.Get("/health", healthHandler.GetHealth)
+
+	// Commit this instance runs (Render sets RENDER_GIT_COMMIT), to confirm a deploy.
+	r.Get("/version", func(w http.ResponseWriter, _ *http.Request) {
+		commit := os.Getenv("RENDER_GIT_COMMIT")
+		if commit == "" {
+			commit = "unknown"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"commit": commit})
+	})
 
 	// Called by TikTok only. All deliveries share a few source IPs, so the limit
 	// is far looser than for shoppers.

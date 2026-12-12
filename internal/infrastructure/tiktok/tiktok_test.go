@@ -117,3 +117,48 @@ func TestDownloadLeadsJSONErrorBecomesError(t *testing.T) {
 		t.Fatalf("%q %v", data, err)
 	}
 }
+
+func TestMockLeadDeleteLooksUpTheLeadIdFirst(t *testing.T) {
+	var steps []string
+	c, srv := newClient(func(w http.ResponseWriter, r *http.Request) {
+		steps = append(steps, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/page/lead/mock/get/":
+			q := r.URL.Query()
+			if q.Get("library_id") != "L1" || q.Get("page_id") != "P1" || q.Get("lead_source") != "INSTANT_FORM" {
+				t.Errorf("bad get query %s", r.URL.RawQuery)
+			}
+			// TikTok sends the id as a number: it must survive as written.
+			io.WriteString(w, `{"code":0,"data":{"meta_data":{"lead_id":7126711421177430274},"lead_data":{}}}`)
+		case "/page/lead/mock/delete/":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["lead_id"] != "7126711421177430274" || body["library_id"] != "L1" {
+				t.Errorf("bad delete body %v", body)
+			}
+			io.WriteString(w, `{"code":0,"data":{}}`)
+		}
+	})
+	defer srv.Close()
+	if err := c.MockLead(context.Background(), "tok", "L1", "P1", true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(steps, ",") != "GET /page/lead/mock/get/,POST /page/lead/mock/delete/" {
+		t.Fatalf("steps %v", steps)
+	}
+}
+
+func TestMockLeadDeleteWhenNoTestLeadExists(t *testing.T) {
+	deleted := false
+	c, srv := newClient(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/delete/") {
+			deleted = true
+		}
+		io.WriteString(w, `{"code":0,"data":{"meta_data":{}}}`)
+	})
+	defer srv.Close()
+	err := c.MockLead(context.Background(), "tok", "L1", "P1", true)
+	if err == nil || deleted {
+		t.Fatalf("err=%v deleted=%v", err, deleted)
+	}
+}

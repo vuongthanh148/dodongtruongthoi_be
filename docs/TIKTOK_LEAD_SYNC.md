@@ -17,7 +17,7 @@ Step 3 (download) proves whether the API can see organic leads at all.
 |---|---|
 | `TIKTOK_APP_ID` | developer app id (Dodong Lead Sync) |
 | `TIKTOK_APP_SECRET` | token exchange, OAuth state signing, token encryption. Rotating it means re-authorizing |
-| `TIKTOK_WEBHOOK_SECRET` | verifies `X-Open-Signature`; falls back to `TIKTOK_APP_SECRET` when unset (same value at TikTok) |
+| `TIKTOK_WEBHOOK_SECRET` | **leave empty.** TikTok signs webhooks with the app secret, which the server uses. A value here is only an extra accepted secret |
 | `TIKTOK_WEBHOOK_URL_TOKEN` | secret path segment of the callback URL |
 | `API_PUBLIC_URL` | optional; default `https://dodongtruongthoi-api.onrender.com` |
 | `TIKTOK_LIBRARY_ID`, `TIKTOK_FORM_PAGE_ID` | optional; default to the IDs above |
@@ -35,7 +35,7 @@ The access token is **not** an env var: it is stored encrypted (AES-GCM) in tabl
 | `POST /api/v1/admin/tiktok/jobs/fill` | only complete id-only rows (runs automatically after an id-only webhook) |
 | `POST/DELETE /api/v1/admin/tiktok/subscription` | subscribe by `library_id` (reuses an identical one) / cancel |
 | `POST /api/v1/admin/tiktok/health-check` | verify the subscription now |
-| `POST/DELETE /api/v1/admin/tiktok/mock-lead` | TikTok test lead for the form (one at a time) |
+| `POST/DELETE /api/v1/admin/tiktok/mock-lead` | create / delete the form's test lead (delete looks the lead id up first) |
 
 Jobs run in the background; poll `status` until `job.state` is `done` or `failed`.
 
@@ -75,3 +75,17 @@ Jobs run in the background; poll `status` until `job.state` is `done` or `failed
   City is kept in the raw payload, not in the size column.
 - Logs never contain tokens, codes, secrets or lead names/phones; `/oauth/` and `/webhooks/` request lines
   are not logged.
+
+## Webhook signature
+
+TikTok does not document the lead webhook's signing string. The server checks `X-Open-Signature` as
+HMAC-SHA256 (hex or base64) over the raw body, over the body with `\uXXXX` escapes, and over
+`timestamp+body` / `timestamp.body` when a timestamp header is present, with the app secret (and the
+legacy `TIKTOK_WEBHOOK_SECRET` if set). Log lines, never containing secrets or lead data:
+
+- `tiktok webhook: signature ok (X-Open-Signature/body)` - the scheme that matched.
+- `tiktok webhook: rejected, bad signature (headers=... body_bytes=N secrets_tried=K)` - nothing matched;
+  send these header names and sizes so the scheme can be pinned down. Leads are not lost meanwhile:
+  `jobs/import` fetches them from TikTok.
+
+`GET /version` returns the commit the instance runs (from `RENDER_GIT_COMMIT`).

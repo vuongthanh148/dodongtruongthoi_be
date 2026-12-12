@@ -4,12 +4,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"unicode/utf16"
 
@@ -26,16 +28,35 @@ const maxTikTokBody = 2 << 20
 // check that is configured; with none configured the endpoint stays closed.
 type TikTokLeadHandler struct {
 	usecase  *usecase.TikTokLeadUsecase
-	secret   string // app secret: verifies the signature header
-	urlToken string // unguessable path segment, for senders without a secret
+	secrets  []string // app secret first; verifies the signature header
+	urlToken string   // unguessable path segment, for senders without a secret
 }
 
+// NewTikTokLeadHandler takes the app secret (TikTok signs deliveries with it).
 func NewTikTokLeadHandler(u *usecase.TikTokLeadUsecase, secret, urlToken string) *TikTokLeadHandler {
-	return &TikTokLeadHandler{usecase: u, secret: secret, urlToken: urlToken}
+	h := &TikTokLeadHandler{usecase: u, urlToken: urlToken}
+	return h.AlsoAccept(secret)
+}
+
+// AlsoAccept adds secrets a signature may be made with (empty ones are ignored).
+func (h *TikTokLeadHandler) AlsoAccept(secrets ...string) *TikTokLeadHandler {
+	for _, s := range secrets {
+		if s == "" {
+			continue
+		}
+		dup := false
+		for _, have := range h.secrets {
+			dup = dup || have == s
+		}
+		if !dup {
+			h.secrets = append(h.secrets, s)
+		}
+	}
+	return h
 }
 
 func (h *TikTokLeadHandler) Receive(w http.ResponseWriter, r *http.Request) {
-	if h.secret == "" && h.urlToken == "" {
+	if len(h.secrets) == 0 && h.urlToken == "" {
 		response.Error(w, http.StatusServiceUnavailable, "webhook not configured")
 		return
 	}
@@ -78,11 +99,16 @@ func (h *TikTokLeadHandler) Receive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.secret != "" && !h.validSignature(r.Header, body) {
-		log.Printf("tiktok webhook: rejected, bad signature (X-Open-Signature=%t Tiktok-Signature=%t)",
-			r.Header.Get("X-Open-Signature") != "", r.Header.Get("Tiktok-Signature") != "")
-		response.Error(w, http.StatusUnauthorized, "invalid signature")
-		return
+	if len(h.secrets) > 0 {
+		scheme, ok := h.verify(r.Header, body)
+		if !ok {
+			// Names and sizes only: no body, no signature value, no secret.
+			log.Printf("tiktok webhook: rejected, bad signature (headers=%s body_bytes=%d secrets_tried=%d)",
+				headerNames(r.Header), len(body), len(h.secrets))
+			response.Error(w, http.StatusUnauthorized, "invalid signature")
+			return
+		}
+		log.Printf("tiktok webhook: signature ok (%s)", scheme)
 	}
 	if len(body) == 0 {
 		response.Success(w, http.StatusOK, nil)
@@ -110,32 +136,88 @@ func challengeOf(body []byte) (string, bool) {
 	return challenge, true
 }
 
-// validSignature accepts TikTok's two documented schemes:
-//   - X-Open-Signature (Marketing API lead webhooks): HMAC of the payload, which
-//     TikTok computes with non-ASCII characters written as \uXXXX.
-//   - Tiktok-Signature "t=..,s=.." (TikTok for Developers): HMAC of "t.body".
-func (h *TikTokLeadHandler) validSignature(header http.Header, body []byte) bool {
-	matches := func(signature string, message []byte) bool {
-		mac := hmac.New(sha256.New, []byte(h.secret))
-		mac.Write(message)
-		return hmac.Equal([]byte(strings.ToLower(signature)), []byte(hex.EncodeToString(mac.Sum(nil))))
+// verify reports which scheme matched. TikTok's lead webhook does not document
+// its signing string, so several plausible ones are tried, each with every
+// accepted secret; the matching scheme is logged so it can be pinned down.
+//   - X-Open-Signature: HMAC-SHA256 of the body (hex or base64), or of the body
+//     with non-ASCII written as \uXXXX, or prefixed by a timestamp header.
+//   - Tiktok-Signature "t=..,s=..": HMAC of "t.body" (TikTok for Developers).
+func (h *TikTokLeadHandler) verify(header http.Header, body []byte) (string, bool) {
+	type candidate struct {
+		name string
+		msg  []byte
 	}
+	var candidates []candidate
+	var signature string
 
 	if sig := header.Get("X-Open-Signature"); sig != "" {
-		return matches(sig, body) || matches(sig, escapeUnicode(body))
-	}
-
-	var timestamp, sig string
-	for _, part := range strings.Split(header.Get("Tiktok-Signature"), ",") {
-		key, value, _ := strings.Cut(strings.TrimSpace(part), "=")
-		switch key {
-		case "t":
-			timestamp = value
-		case "s":
-			sig = value
+		signature = sig
+		candidates = append(candidates,
+			candidate{"X-Open-Signature/body", body},
+			candidate{"X-Open-Signature/body-unicode-escaped", escapeUnicode(body)})
+		for name, values := range header {
+			lower := strings.ToLower(name)
+			if len(values) == 0 || !strings.Contains(lower, "time") || !isDigits(values[0]) {
+				continue
+			}
+			ts := []byte(values[0])
+			candidates = append(candidates,
+				candidate{"X-Open-Signature/" + lower + "+body", append(append([]byte{}, ts...), body...)},
+				candidate{"X-Open-Signature/" + lower + ".body", append(append(append([]byte{}, ts...), '.'), body...)})
+		}
+	} else if sig := header.Get("Tiktok-Signature"); sig != "" {
+		var timestamp string
+		for _, part := range strings.Split(sig, ",") {
+			key, value, _ := strings.Cut(strings.TrimSpace(part), "=")
+			switch key {
+			case "t":
+				timestamp = value
+			case "s":
+				signature = value
+			}
+		}
+		if timestamp != "" {
+			candidates = append(candidates, candidate{"Tiktok-Signature/t.body", append([]byte(timestamp+"."), body...)})
 		}
 	}
-	return timestamp != "" && sig != "" && matches(sig, append([]byte(timestamp+"."), body...))
+	signature = strings.TrimPrefix(strings.TrimSpace(signature), "sha256=")
+	if signature == "" {
+		return "", false
+	}
+
+	for _, secret := range h.secrets {
+		for _, c := range candidates {
+			mac := hmac.New(sha256.New, []byte(secret))
+			mac.Write(c.msg)
+			sum := mac.Sum(nil)
+			if hmac.Equal([]byte(strings.ToLower(signature)), []byte(hex.EncodeToString(sum))) ||
+				hmac.Equal([]byte(signature), []byte(base64.StdEncoding.EncodeToString(sum))) {
+				return c.name, true
+			}
+		}
+	}
+	return "", false
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func headerNames(header http.Header) string {
+	names := make([]string, 0, len(header))
+	for name := range header {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ",")
 }
 
 func escapeUnicode(body []byte) []byte {
