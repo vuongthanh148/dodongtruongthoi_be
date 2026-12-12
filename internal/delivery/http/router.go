@@ -51,7 +51,8 @@ func corsMiddleware(cfg *config.Config) func(http.Handler) http.Handler {
 func loggerExceptWebhooks(next http.Handler) http.Handler {
 	logged := middleware.Logger(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/webhooks/") {
+		// /oauth/ carries a one-time code in the query string: keep it out of logs.
+		if strings.HasPrefix(r.URL.Path, "/webhooks/") || strings.HasPrefix(r.URL.Path, "/oauth/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -66,6 +67,8 @@ func NewRouter(
 	adminHandler *handler.AdminHandler,
 	tiktokLeadHandler *handler.TikTokLeadHandler,
 	adminTikTokLeadHandler *handler.AdminTikTokLeadHandler,
+	tiktokOAuthHandler *handler.TikTokOAuthHandler,
+	adminTikTokSyncHandler *handler.AdminTikTokSyncHandler,
 	platformUsecase *usecase.PlatformUsecase,
 ) http.Handler {
 	r := chi.NewRouter()
@@ -96,6 +99,10 @@ func NewRouter(
 		r.HandleFunc("/webhooks/tiktok-leads", tiktokLeadHandler.Receive)
 		r.HandleFunc("/webhooks/tiktok-leads/{token}", tiktokLeadHandler.Receive)
 	})
+
+	// Browser redirect from TikTok after consent. Signed state required.
+	oauthLimiter := authmiddleware.NewRateLimiter(20, time.Minute)
+	r.With(oauthLimiter.Middleware()).Get("/oauth/tiktok/callback", tiktokOAuthHandler.Callback)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/health", healthHandler.GetHealth)
@@ -189,6 +196,15 @@ func NewRouter(
 				r.Put("/contact-messages/{id}", adminHandler.SetContactMessageHandled)
 
 				r.Get("/audit-log", adminHandler.ListAuditLogs)
+
+				r.Get("/tiktok/status", adminTikTokSyncHandler.Status)
+				r.Get("/tiktok/authorize-url", adminTikTokSyncHandler.AuthorizeURL)
+				r.Post("/tiktok/jobs/{kind}", adminTikTokSyncHandler.StartJob(func(r *http.Request) string { return chi.URLParam(r, "kind") }))
+				r.Post("/tiktok/subscription", adminTikTokSyncHandler.Subscribe)
+				r.Delete("/tiktok/subscription", adminTikTokSyncHandler.Unsubscribe)
+				r.Post("/tiktok/health-check", adminTikTokSyncHandler.HealthCheck)
+				r.Post("/tiktok/mock-lead", adminTikTokSyncHandler.MockLead(false))
+				r.Delete("/tiktok/mock-lead", adminTikTokSyncHandler.MockLead(true))
 
 				r.Get("/tiktok-leads", adminTikTokLeadHandler.List)
 				r.Get("/tiktok-leads/{id}", adminTikTokLeadHandler.Get)

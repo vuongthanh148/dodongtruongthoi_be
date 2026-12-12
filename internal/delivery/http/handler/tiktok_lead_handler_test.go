@@ -174,3 +174,5 @@ func TestTikTokEchoesVerificationChallenge(t *testing.T) {
 		t.Fatal("ping must not be stored")
 	}
 }
+
+func (r *fakeLeadRepo) FillMissing(context.Context, []domain.TikTokLead) (int, error) { return 0, nil }

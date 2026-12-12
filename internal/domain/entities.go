@@ -266,3 +266,16 @@ func ValidTikTokLeadStatus(s string) bool {
 	}
 	return false
 }
+
+// TikTokConnection is the stored TikTok authorization for lead sync.
+type TikTokConnection struct {
+	AccessTokenEnc string // encrypted; see infrastructure/tiktok.Seal
+	Scope          string
+	AdvertiserIDs  string
+	AuthorizedAt   time.Time
+
+	SubscriptionID        string
+	SubscriptionOK        bool
+	SubscriptionError     string
+	SubscriptionCheckedAt *time.Time
+}
