@@ -20,7 +20,6 @@ import (
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/domain"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/database"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/storage"
-	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/telegram"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/tiktok"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/repository/postgres"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/usecase"
@@ -100,12 +99,12 @@ func main() {
 	tiktokLeadHandler := handler.NewTikTokLeadHandler(tiktokLeadUsecase, cfg.TikTokAppSecret, cfg.TikTokWebhookURLToken).AlsoAccept(cfg.TikTokWebhookSecret)
 	adminTikTokLeadHandler := handler.NewAdminTikTokLeadHandler(tiktokLeadUsecase)
 
-	tiktokSync, telegramTest, err := newTikTokSync(cfg, dbPool, tiktokLeadUsecase)
+	tiktokSync, err := newTikTokSync(cfg, dbPool, tiktokLeadUsecase)
 	if err != nil {
 		log.Fatalf("failed to set up tiktok sync: %v", err)
 	}
 	router := httpdelivery.NewRouter(cfg, healthHandler, publicHandler, adminHandler, tiktokLeadHandler,
-		adminTikTokLeadHandler, handler.NewTikTokOAuthHandler(tiktokSync), handler.NewAdminTikTokSyncHandler(tiktokSync).WithTelegramTest(telegramTest), platformUsecase)
+		adminTikTokLeadHandler, handler.NewTikTokOAuthHandler(tiktokSync), handler.NewAdminTikTokSyncHandler(tiktokSync), platformUsecase)
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
@@ -148,7 +147,7 @@ func main() {
 
 // newTikTokSync wires lead sync. Without TIKTOK_APP_SECRET the token cannot be
 // encrypted, so a placeholder key is used and authorizing answers "not configured".
-func newTikTokSync(cfg *config.Config, pool *pgxpool.Pool, leads *usecase.TikTokLeadUsecase) (*usecase.TikTokSyncUsecase, func() error, error) {
+func newTikTokSync(cfg *config.Config, pool *pgxpool.Pool, leads *usecase.TikTokLeadUsecase) (*usecase.TikTokSyncUsecase, error) {
 	secret := cfg.TikTokAppSecret
 	boxKey := secret
 	if boxKey == "" {
@@ -156,7 +155,7 @@ func newTikTokSync(cfg *config.Config, pool *pgxpool.Pool, leads *usecase.TikTok
 	}
 	box, err := tiktok.NewBox(boxKey)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	sync := usecase.NewTikTokSyncUsecase(usecase.TikTokSyncConfig{
 		AppID: cfg.TikTokAppID, AppSecret: secret, PublicURL: cfg.PublicURL, URLToken: cfg.TikTokWebhookURLToken,
@@ -164,16 +163,7 @@ func newTikTokSync(cfg *config.Config, pool *pgxpool.Pool, leads *usecase.TikTok
 	}, tiktok.NewClient(cfg.TikTokAPIBase, cfg.TikTokAppID, secret),
 		postgres.NewTikTokConnectionRepository(pool), postgres.NewTikTokLeadRepository(pool), box)
 	leads.AfterIngest = sync.QueueFill
-	var telegramTest func() error
-	notifier := telegram.New(cfg.TelegramBotToken, cfg.TelegramChatID, cfg.SiteURL)
-	if notifier.Enabled() {
-		leads.Notifier, sync.Notifier = notifier, notifier
-		log.Println("✓ Telegram notifications enabled")
-		telegramTest = notifier.SendTest
-	} else {
-		log.Println("ℹ Telegram notifications skipped (TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set)")
-	}
-	return sync, telegramTest, nil
+	return sync, nil
 }
 
 func keepAwake(url string, every time.Duration) {

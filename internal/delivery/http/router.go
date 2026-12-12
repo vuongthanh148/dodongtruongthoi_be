@@ -215,7 +215,6 @@ func NewRouter(
 				r.Post("/tiktok/subscription", adminTikTokSyncHandler.Subscribe)
 				r.Delete("/tiktok/subscription", adminTikTokSyncHandler.Unsubscribe)
 				r.Post("/tiktok/health-check", adminTikTokSyncHandler.HealthCheck)
-		r.Post("/tiktok/telegram-test", adminTikTokSyncHandler.TelegramTest)
 				r.Post("/tiktok/mock-lead", adminTikTokSyncHandler.MockLead(false))
 				r.Delete("/tiktok/mock-lead", adminTikTokSyncHandler.MockLead(true))
 

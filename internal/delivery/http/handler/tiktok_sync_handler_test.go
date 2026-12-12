@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -236,20 +235,5 @@ func TestWebhookKeepsCityOutOfTheSizeColumn(t *testing.T) {
 	l := repo.leads["601"]
 	if l.City != "Hải Phòng" || l.SizeAnswer != "" || l.Phone != "0900000060" {
 		t.Fatalf("%+v", l)
-	}
-}
-
-func TestTelegramTestEndpoint(t *testing.T) {
-	h := NewAdminTikTokSyncHandler(nil)
-	if w := do(http.HandlerFunc(h.TelegramTest), "POST", "/x", "", nil); w.Code != 503 {
-		t.Fatalf("unconfigured: %d", w.Code)
-	}
-	h.WithTelegramTest(func() error { return nil })
-	if w := do(http.HandlerFunc(h.TelegramTest), "POST", "/x", "", nil); w.Code != 200 {
-		t.Fatalf("ok: %d", w.Code)
-	}
-	h.WithTelegramTest(func() error { return errors.New("send failed: status 403 Forbidden") })
-	if w := do(http.HandlerFunc(h.TelegramTest), "POST", "/x", "", nil); w.Code != 502 || !strings.Contains(w.Body.String(), "403") {
-		t.Fatalf("failed: %d %s", w.Code, w.Body)
 	}
 }

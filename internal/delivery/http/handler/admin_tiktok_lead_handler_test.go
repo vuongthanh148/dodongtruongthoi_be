@@ -20,8 +20,8 @@ const leadID = "11111111-1111-4111-8111-111111111111"
 // adminLeadRepo is an in-memory stand-in holding obviously synthetic rows.
 type adminLeadRepo struct{ leads map[string]domain.TikTokLead }
 
-func (r *adminLeadRepo) InsertIgnore(context.Context, []domain.TikTokLead) ([]domain.TikTokLead, error) {
-	return nil, nil
+func (r *adminLeadRepo) InsertIgnore(context.Context, []domain.TikTokLead) (int, error) {
+	return 0, nil
 }
 
 func (r *adminLeadRepo) List(_ context.Context, status string, limit int) ([]domain.TikTokLead, error) {
@@ -181,6 +181,4 @@ func TestAdminLeadUnreadableFlag(t *testing.T) {
 	}
 }
 
-func (r *adminLeadRepo) FillMissing(context.Context, []domain.TikTokLead) ([]domain.TikTokLead, error) {
-	return nil, nil
-}
+func (r *adminLeadRepo) FillMissing(context.Context, []domain.TikTokLead) (int, error) { return 0, nil }

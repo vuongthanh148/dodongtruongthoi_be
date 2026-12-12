@@ -71,9 +71,6 @@ type TikTokSyncUsecase struct {
 	// Polling of a download task; tests shorten these.
 	pollEvery, pollFor time.Duration
 
-	// Notifier, when set, announces imported leads and health failures.
-	Notifier LeadNotifier
-
 	mu      sync.Mutex
 	running string
 	last    JobResult
@@ -191,8 +188,6 @@ type SyncStatus struct {
 	SubscriptionError string     `json:"subscription_error,omitempty"`
 	CheckedAt         *time.Time `json:"subscription_checked_at,omitempty"`
 
-	TelegramEnabled bool `json:"telegram_enabled"`
-
 	RedirectURL string    `json:"redirect_url"`
 	Job         JobResult `json:"job"`
 }
@@ -201,7 +196,6 @@ func (u *TikTokSyncUsecase) Status(ctx context.Context) (SyncStatus, error) {
 	st := SyncStatus{
 		AppConfigured: u.cfg.AppID != "" && u.cfg.AppSecret != "",
 		LibraryID:     u.cfg.LibraryID, FormPageID: u.cfg.FormPageID, RedirectURL: u.RedirectURL(),
-		TelegramEnabled: u.Notifier != nil,
 	}
 	conn, ok, err := u.conns.Get(ctx)
 	if err != nil {
@@ -295,9 +289,6 @@ func (u *TikTokSyncUsecase) HealthCheck(ctx context.Context) {
 	}
 	if problem != "" {
 		log.Printf("ALERT tiktok lead sync unhealthy: %s", problem)
-		if u.Notifier != nil {
-			u.Notifier.Alert("đăng ký nhận khách TikTok đang lỗi: " + problem)
-		}
 	}
 	if err := u.conns.SaveHealth(ctx, problem == "", problem, at); err != nil {
 		log.Printf("tiktok health: save failed: %v", err)
@@ -421,24 +412,18 @@ func (u *TikTokSyncUsecase) runJob(ctx context.Context, kind string) JobResult {
 
 	switch kind {
 	case JobImport:
-		stored, err := u.leads.InsertIgnore(ctx, leads)
+		inserted, err := u.leads.InsertIgnore(ctx, leads)
 		if err != nil {
 			return fail(err)
 		}
-		out.Inserted = ptr(len(stored))
-		notifyReadable(u.Notifier, stored)
+		out.Inserted = ptr(inserted)
 		fallthrough
 	case JobFill:
 		done, err := u.leads.FillMissing(ctx, leads)
 		if err != nil {
 			return fail(err)
 		}
-		out.Completed = ptr(len(done))
-		// These arrived through the webhook as bare ids; now they can be announced.
-		for i := range done {
-			done[i].Source = "INSTANT_FORM"
-		}
-		notifyReadable(u.Notifier, done)
+		out.Completed = ptr(done)
 	}
 	return out
 }

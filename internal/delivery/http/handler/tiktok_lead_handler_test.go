@@ -36,18 +36,18 @@ func (f *fakeLeadRepo) Update(context.Context, string, *string, *string) (domain
 }
 func (f *fakeLeadRepo) Delete(context.Context, string) error { return domain.ErrNotFound }
 
-func (f *fakeLeadRepo) InsertIgnore(_ context.Context, leads []domain.TikTokLead) ([]domain.TikTokLead, error) {
+func (f *fakeLeadRepo) InsertIgnore(_ context.Context, leads []domain.TikTokLead) (int, error) {
 	if f.err != nil {
-		return nil, f.err
+		return 0, f.err
 	}
-	var out []domain.TikTokLead
+	n := 0
 	for _, l := range leads {
 		if _, ok := f.leads[l.TikTokLeadID]; !ok {
 			f.leads[l.TikTokLeadID] = l
-			out = append(out, l)
+			n++
 		}
 	}
-	return out, nil
+	return n, nil
 }
 
 func newTikTok(secret, token string) (*fakeLeadRepo, http.Handler) {
@@ -175,6 +175,4 @@ func TestTikTokEchoesVerificationChallenge(t *testing.T) {
 	}
 }
 
-func (r *fakeLeadRepo) FillMissing(context.Context, []domain.TikTokLead) ([]domain.TikTokLead, error) {
-	return nil, nil
-}
+func (r *fakeLeadRepo) FillMissing(context.Context, []domain.TikTokLead) (int, error) { return 0, nil }

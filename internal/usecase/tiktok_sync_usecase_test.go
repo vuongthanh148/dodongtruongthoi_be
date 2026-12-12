@@ -84,30 +84,30 @@ type memLeads struct {
 	leads map[string]domain.TikTokLead
 }
 
-func (m *memLeads) InsertIgnore(_ context.Context, ls []domain.TikTokLead) ([]domain.TikTokLead, error) {
+func (m *memLeads) InsertIgnore(_ context.Context, ls []domain.TikTokLead) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []domain.TikTokLead
+	n := 0
 	for _, l := range ls {
 		if _, ok := m.leads[l.TikTokLeadID]; !ok {
 			m.leads[l.TikTokLeadID] = l
-			out = append(out, l)
+			n++
 		}
 	}
-	return out, nil
+	return n, nil
 }
-func (m *memLeads) FillMissing(_ context.Context, ls []domain.TikTokLead) ([]domain.TikTokLead, error) {
+func (m *memLeads) FillMissing(_ context.Context, ls []domain.TikTokLead) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []domain.TikTokLead
+	n := 0
 	for _, l := range ls {
 		if cur, ok := m.leads[l.TikTokLeadID]; ok && cur.Name == "" && cur.Phone == "" {
 			cur.Name, cur.Phone, cur.SizeAnswer = l.Name, l.Phone, l.SizeAnswer
 			m.leads[l.TikTokLeadID] = cur
-			out = append(out, l)
+			n++
 		}
 	}
-	return out, nil
+	return n, nil
 }
 func (m *memLeads) List(context.Context, string, int) ([]domain.TikTokLead, error) { return nil, nil }
 func (m *memLeads) Get(context.Context, string) (domain.TikTokLead, error) {
@@ -237,8 +237,6 @@ func TestSubscribeCreatesThenReusesAndVerifies(t *testing.T) {
 
 func TestHealthCheckFlagsMissingSubscription(t *testing.T) {
 	u, api, conns, _ := newSync()
-	rec := &recNotifier{}
-	u.Notifier = rec
 	ctx := context.Background()
 	connect(t, u)
 	u.HealthCheck(ctx) // not subscribed yet: no-op
@@ -250,16 +248,10 @@ func TestHealthCheckFlagsMissingSubscription(t *testing.T) {
 	if !conns.c.SubscriptionOK {
 		t.Fatalf("healthy subscription flagged: %+v", conns.c)
 	}
-	if len(rec.alerts) != 0 {
-		t.Fatalf("alerted while healthy: %v", rec.alerts)
-	}
 	api.subs = nil // revoked at TikTok
 	u.HealthCheck(ctx)
 	if conns.c.SubscriptionOK || !strings.Contains(conns.c.SubscriptionError, "gone") {
 		t.Fatalf("lost subscription not flagged: %+v", conns.c)
-	}
-	if len(rec.alerts) != 1 || !strings.Contains(rec.alerts[0], "gone") {
-		t.Fatalf("no alert sent: %v", rec.alerts)
 	}
 }
 
@@ -312,8 +304,6 @@ func TestCheckJobLibraryMissing(t *testing.T) {
 
 func TestImportInsertsMissingAndFillCompletesIdOnlyRows(t *testing.T) {
 	u, api, _, leads := newSync()
-	rec := &recNotifier{}
-	u.Notifier = rec
 	api.csv = sampleCSV
 	connect(t, u)
 	// 7001 arrived by webhook with no name/phone; 7002 never arrived.
@@ -326,17 +316,11 @@ func TestImportInsertsMissingAndFillCompletesIdOnlyRows(t *testing.T) {
 	if leads.leads["7001"].Phone != "0900000001" {
 		t.Fatalf("not completed: %+v", leads.leads["7001"])
 	}
-	if len(rec.leads) != 1 || rec.leads[0].Phone != "0900000001" || rec.leads[0].Source != "INSTANT_FORM" {
-		t.Fatalf("filled lead not announced as a webhook lead: %+v", rec.leads)
-	}
 
 	api.taskPolls = 0
 	_ = u.StartJob(JobImport)
 	if r := waitJob(t, u); *r.Inserted != 1 || len(leads.leads) != 2 {
 		t.Fatalf("import: %+v rows=%d", r, len(leads.leads))
-	}
-	if len(rec.leads) != 2 || rec.leads[1].Phone != "0900000002" || rec.leads[1].Source != "DOWNLOAD" {
-		t.Fatalf("imported lead not announced: %+v", rec.leads)
 	}
 	got := leads.leads["7002"]
 	if got.Phone != "0900000002" || got.SizeAnswer != "" || got.LeadCreatedAt == nil ||
@@ -402,56 +386,5 @@ func TestQueueFillIsSafeBeforeAuthorization(t *testing.T) {
 	u.QueueFill(1)
 	if r := waitJob(t, u); r.State != "failed" || !strings.Contains(r.Error, "not authorized") {
 		t.Fatalf("%+v", r)
-	}
-}
-
-type recNotifier struct {
-	mu     sync.Mutex
-	leads  []domain.TikTokLead
-	alerts []string
-}
-
-func (r *recNotifier) NewLeads(ls []domain.TikTokLead) {
-	r.mu.Lock()
-	r.leads = append(r.leads, ls...)
-	r.mu.Unlock()
-}
-func (r *recNotifier) Alert(s string) {
-	r.mu.Lock()
-	r.alerts = append(r.alerts, s)
-	r.mu.Unlock()
-}
-
-func TestWebhookNotifiesNewReadableLeadsOnce(t *testing.T) {
-	rec := &recNotifier{}
-	uc := NewTikTokLeadUsecase(&memLeads{leads: map[string]domain.TikTokLead{}})
-	uc.Notifier = rec
-	body := []byte(`{"object":1,"entry":[{"id":901,"lead_source":"INSTANT_FORM","changes":[{"field":"phone_number","value":"0900000090"},{"field":"city","value":"Huế"}]}]}`)
-	for i := 0; i < 2; i++ { // TikTok delivers at least once: the repeat must stay quiet
-		if err := uc.Ingest(context.Background(), body); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(rec.leads) != 1 || rec.leads[0].Phone != "0900000090" || rec.leads[0].City != "Huế" {
-		t.Fatalf("%+v", rec.leads)
-	}
-}
-
-func TestIdOnlyLeadIsAnnouncedAfterItIsFilled(t *testing.T) {
-	rec := &recNotifier{}
-	uc := NewTikTokLeadUsecase(&memLeads{leads: map[string]domain.TikTokLead{}})
-	uc.Notifier = rec
-	if err := uc.Ingest(context.Background(), []byte(`{"object":1,"entry":[{"id":902,"lead_source":"INSTANT_FORM","changes":[]}]}`)); err != nil {
-		t.Fatal(err)
-	}
-	if len(rec.leads) != 0 {
-		t.Fatalf("announced a lead with nothing to act on: %+v", rec.leads)
-	}
-}
-
-func TestNotifierBeingNilIsFine(t *testing.T) {
-	uc := NewTikTokLeadUsecase(&memLeads{leads: map[string]domain.TikTokLead{}})
-	if err := uc.Ingest(context.Background(), []byte(`{"object":1,"entry":[{"id":903,"changes":[{"field":"phone_number","value":"0900000091"}]}]}`)); err != nil {
-		t.Fatal(err)
 	}
 }

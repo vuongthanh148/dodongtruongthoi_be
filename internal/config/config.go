@@ -32,11 +32,6 @@ type Config struct {
 	TikTokLibraryID  string
 	TikTokFormPageID string
 	PublicURL        string // this API's public https URL, no trailing slash
-
-	// Optional Telegram notifications; both must be set to enable them.
-	TelegramBotToken string
-	TelegramChatID   string
-	SiteURL          string // public website, used for links in notifications
 }
 
 func Load() (*Config, error) {
@@ -68,9 +63,6 @@ func Load() (*Config, error) {
 		TikTokAPIBase:    strings.TrimSpace(os.Getenv("TIKTOK_API_BASE")),
 		TikTokLibraryID:  getEnv("TIKTOK_LIBRARY_ID", "7316012341567570177"),
 		TikTokFormPageID: getEnv("TIKTOK_FORM_PAGE_ID", "7316012341567602945"),
-		TelegramBotToken: strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")),
-		TelegramChatID:   strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID")),
-		SiteURL:          strings.TrimRight(getEnv("SITE_URL", "https://www.dodong.store"), "/"),
 		PublicURL: strings.TrimRight(firstNonEmpty(os.Getenv("API_PUBLIC_URL"), os.Getenv("RENDER_EXTERNAL_URL"),
 			"https://dodongtruongthoi-api.onrender.com"), "/"),
 	}

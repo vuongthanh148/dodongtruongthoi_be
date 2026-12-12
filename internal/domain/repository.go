@@ -181,8 +181,8 @@ type AuditLogRepository interface {
 // TikTokLeadRepository stores leads delivered by TikTok.
 type TikTokLeadRepository interface {
 	// InsertIgnore stores leads, skipping tiktok_lead_id values already present,
-	// and returns the leads that were new.
-	InsertIgnore(ctx context.Context, leads []TikTokLead) ([]TikTokLead, error)
+	// and returns how many rows were new.
+	InsertIgnore(ctx context.Context, leads []TikTokLead) (int, error)
 	// List returns leads newest first without the raw payload; status "" means all.
 	List(ctx context.Context, status string, limit int) ([]TikTokLead, error)
 	// Get returns one lead including its raw payload, or ErrNotFound.
@@ -193,8 +193,8 @@ type TikTokLeadRepository interface {
 	Delete(ctx context.Context, id string) error
 	// FillMissing completes rows that were stored without name and phone (an
 	// id-only delivery) from fuller data for the same TikTok lead id. Rows that
-	// already have a name or phone are left alone. Returns the given leads whose rows changed.
-	FillMissing(ctx context.Context, leads []TikTokLead) ([]TikTokLead, error)
+	// already have a name or phone are left alone. Returns rows changed.
+	FillMissing(ctx context.Context, leads []TikTokLead) (int, error)
 }
 
 // TikTokConnectionRepository keeps the single TikTok authorization row.
