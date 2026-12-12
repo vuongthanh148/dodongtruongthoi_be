@@ -38,3 +38,7 @@ services:
         sync: false # TikTok developer app id (Dodong Lead Sync)
       - key: TIKTOK_APP_SECRET
         sync: false # TikTok app secret: token exchange, OAuth state, token encryption
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false # optional: bot token from @BotFather (notifications off when unset)
+      - key: TELEGRAM_CHAT_ID
+        sync: false # optional: chat that receives lead notifications

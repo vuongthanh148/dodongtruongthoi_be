@@ -15,7 +15,27 @@ import (
 // the admin-auth group. Responses carry counts and states, never lead data or
 // the token.
 type AdminTikTokSyncHandler struct {
-	sync *usecase.TikTokSyncUsecase
+	sync         *usecase.TikTokSyncUsecase
+	telegramTest func() error // nil when Telegram is not configured
+}
+
+// WithTelegramTest enables POST /tiktok/telegram-test.
+func (h *AdminTikTokSyncHandler) WithTelegramTest(f func() error) *AdminTikTokSyncHandler {
+	h.telegramTest = f
+	return h
+}
+
+// TelegramTest sends a test message and reports whether Telegram accepted it.
+func (h *AdminTikTokSyncHandler) TelegramTest(w http.ResponseWriter, _ *http.Request) {
+	if h.telegramTest == nil {
+		response.Error(w, http.StatusServiceUnavailable, "telegram is not configured")
+		return
+	}
+	if err := h.telegramTest(); err != nil {
+		response.Error(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	response.Success(w, http.StatusOK, map[string]bool{"sent": true})
 }
 
 func NewAdminTikTokSyncHandler(s *usecase.TikTokSyncUsecase) *AdminTikTokSyncHandler {

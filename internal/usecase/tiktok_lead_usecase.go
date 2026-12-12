@@ -26,6 +26,32 @@ type TikTokLeadUsecase struct {
 	// neither name nor phone (an id-only payload), so they can be completed from
 	// the download API. It must not block.
 	AfterIngest func(unreadable int)
+	// Notifier, when set, hears about newly stored leads that have a name or
+	// phone (id-only ones are announced once they are filled in).
+	Notifier LeadNotifier
+}
+
+// LeadNotifier tells staff outside the CMS. Both methods must return quickly and
+// never fail the caller: a lost notification must not lose a lead.
+type LeadNotifier interface {
+	NewLeads(leads []domain.TikTokLead)
+	Alert(text string)
+}
+
+// notifyReadable announces leads that carry something staff can act on.
+func notifyReadable(n LeadNotifier, leads []domain.TikTokLead) {
+	if n == nil {
+		return
+	}
+	var ready []domain.TikTokLead
+	for _, l := range leads {
+		if l.Name != "" || l.Phone != "" {
+			ready = append(ready, l)
+		}
+	}
+	if len(ready) > 0 {
+		n.NewLeads(ready)
+	}
 }
 
 func NewTikTokLeadUsecase(repo domain.TikTokLeadRepository) *TikTokLeadUsecase {
@@ -35,10 +61,12 @@ func NewTikTokLeadUsecase(repo domain.TikTokLeadRepository) *TikTokLeadUsecase {
 // Ingest stores every lead in an already authenticated delivery.
 func (u *TikTokLeadUsecase) Ingest(ctx context.Context, body []byte) error {
 	leads := parseTikTokDelivery(body, time.Now().UTC())
-	inserted, err := u.repo.InsertIgnore(ctx, leads)
+	stored, err := u.repo.InsertIgnore(ctx, leads)
 	if err != nil {
 		return err
 	}
+	inserted := len(stored)
+	notifyReadable(u.Notifier, stored)
 	// IDs and timestamps only: names and phone numbers stay out of the logs.
 	for _, l := range leads {
 		log.Printf("tiktok lead: id=%q form=%q created=%v", l.TikTokLeadID, l.FormPageID, l.LeadCreatedAt)

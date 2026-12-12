@@ -19,7 +19,7 @@ func NewTikTokLeadRepository(pool *pgxpool.Pool) *TikTokLeadRepository {
 }
 
 // InsertIgnore writes all leads in one round trip (a delivery may batch many).
-func (r *TikTokLeadRepository) InsertIgnore(ctx context.Context, leads []domain.TikTokLead) (int, error) {
+func (r *TikTokLeadRepository) InsertIgnore(ctx context.Context, leads []domain.TikTokLead) ([]domain.TikTokLead, error) {
 	const query = `INSERT INTO tiktok_leads
 	(id, tiktok_lead_id, form_page_id, source, name, phone, size_answer, raw_payload, lead_created_at, received_at, city)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -34,13 +34,15 @@ func (r *TikTokLeadRepository) InsertIgnore(ctx context.Context, leads []domain.
 	results := r.pool.SendBatch(ctx, batch)
 	defer results.Close()
 
-	inserted := 0
-	for range leads {
+	var inserted []domain.TikTokLead
+	for _, l := range leads {
 		tag, err := results.Exec()
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
-		inserted += int(tag.RowsAffected())
+		if tag.RowsAffected() > 0 {
+			inserted = append(inserted, l)
+		}
 	}
 	return inserted, results.Close()
 }
@@ -113,7 +115,7 @@ func (r *TikTokLeadRepository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *TikTokLeadRepository) FillMissing(ctx context.Context, leads []domain.TikTokLead) (int, error) {
+func (r *TikTokLeadRepository) FillMissing(ctx context.Context, leads []domain.TikTokLead) ([]domain.TikTokLead, error) {
 	const query = `UPDATE tiktok_leads SET
 		name = $2, phone = $3, size_answer = CASE WHEN size_answer = '' THEN $4 ELSE size_answer END,
 		city = CASE WHEN city = '' THEN $7 ELSE city END,
@@ -128,13 +130,15 @@ func (r *TikTokLeadRepository) FillMissing(ctx context.Context, leads []domain.T
 	results := r.pool.SendBatch(ctx, batch)
 	defer results.Close()
 
-	changed := 0
-	for range leads {
+	var changed []domain.TikTokLead
+	for _, l := range leads {
 		tag, err := results.Exec()
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
-		changed += int(tag.RowsAffected())
+		if tag.RowsAffected() > 0 {
+			changed = append(changed, l)
+		}
 	}
 	return changed, results.Close()
 }

@@ -89,3 +89,27 @@ legacy `TIKTOK_WEBHOOK_SECRET` if set). Log lines, never containing secrets or l
   `jobs/import` fetches them from TikTok.
 
 `GET /version` returns the commit the instance runs (from `RENDER_GIT_COMMIT`).
+
+## Telegram notifications
+
+Optional; off unless both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set (`SITE_URL` defaults to
+`https://www.dodong.store`). With them set:
+
+- every newly stored lead (webhook or import) sends one message with phone, city, time (Vietnam
+  time), source (Tự động / Tải về) and a link to `/admin/tiktok-leads`. A lead delivered as a bare id
+  is announced once it has been filled in from TikTok. More than 5 new leads in one batch (a backfill)
+  send a single summary.
+- a failed daily subscription health check sends a "CẢNH BÁO" message pointing to `/admin/tiktok-sync`.
+- sending runs in the background; any failure is logged (`telegram: send failed: status 403 ...`,
+  never the token) and never affects storing leads.
+
+Setup:
+
+1. In Telegram, open `@BotFather`, send `/newbot`, give a display name and a username ending in `bot`.
+   BotFather replies with the token: `TELEGRAM_BOT_TOKEN`.
+2. Open the new bot (the `t.me/<username>` link BotFather gives) and press Start / send any message.
+   For a group: add the bot to the group, then send a message in the group.
+3. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser. Find `"chat":{"id":...`: that number
+   is `TELEGRAM_CHAT_ID` (negative for groups). Empty `result`: send another message to the bot, reload.
+4. Set both on Render and redeploy; the log shows `✓ Telegram notifications enabled`.
+5. On `/admin/tiktok-sync` click "Gửi tin thử Telegram": the message arrives in the chat.
