@@ -26,6 +26,10 @@ type VariantOption struct {
 	Key    string   `json:"key"`
 	Label  string   `json:"label"`
 	Values []string `json:"values"`
+	// Priced marks an option whose value changes the price: every SKU then carries this
+	// option in its attrs. nil means "not said" (older products); the admin then infers it
+	// from the SKUs that already exist.
+	Priced *bool `json:"priced,omitempty"`
 }
 
 type Image struct {
