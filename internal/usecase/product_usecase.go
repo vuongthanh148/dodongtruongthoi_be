@@ -307,7 +307,7 @@ func (u *ProductUsecase) AttachImage(ctx context.Context, productID string, imag
 	}
 
 	img := domain.ProductImage{
-		ID:        fmt.Sprintf("%s-pi-%d", productID, len(existing)+1),
+		ID:        fmt.Sprintf("%s-pi-%s", productID, uuid.NewString()[:8]), // count+1 collided after a detach
 		ProductID: productID,
 		ImageID:   imageID,
 		SortOrder: len(existing),
