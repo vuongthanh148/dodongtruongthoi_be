@@ -53,8 +53,10 @@ func TestUpdateSettings_ActiveTheme(t *testing.T) {
 	}{
 		{name: "known theme default", in: map[string]string{"active_theme": "default"}},
 		{name: "known theme tet", in: map[string]string{"active_theme": "tet"}},
-		{name: "known theme independence", in: map[string]string{"active_theme": "independence"}},
-		{name: "known theme labor-day", in: map[string]string{"active_theme": "labor-day"}},
+		{name: "known theme christmas", in: map[string]string{"active_theme": "christmas"}},
+		{name: "known theme dong-dem", in: map[string]string{"active_theme": "dong-dem"}},
+		{name: "auto follows the schedule", in: map[string]string{"active_theme": "auto"}},
+		{name: "retired theme independence", in: map[string]string{"active_theme": "independence"}, wantErr: true, wantMsg: "unknown theme: independence"},
 		{name: "unknown theme dark", in: map[string]string{"active_theme": "dark"}, wantErr: true, wantMsg: "unknown theme: dark"},
 		{name: "empty theme rejected", in: map[string]string{"active_theme": ""}, wantErr: true, wantMsg: "unknown theme: "},
 		{name: "no active_theme key is allowed", in: map[string]string{"hotline": "0899012288"}},
