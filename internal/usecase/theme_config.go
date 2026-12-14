@@ -29,11 +29,15 @@ type themeColors struct {
 	Background string `json:"background"`
 	Surface    string `json:"surface"`
 	Text       string `json:"text"`
+	Dark       string `json:"dark"`
+	DarkWarm   string `json:"darkWarm"`
+	Inlay      string `json:"inlay"` // "" = none
 }
 
 type themeBanner struct {
 	Active   bool   `json:"active"`
 	Image    string `json:"image"`
+	ImageMob string `json:"imageMobile"`
 	Title    string `json:"title"`
 	Subtitle string `json:"subtitle"`
 	CTALabel string `json:"ctaLabel"`
@@ -47,10 +51,14 @@ type themeEffect struct {
 }
 
 type themeEntry struct {
-	Colors themeColors `json:"colors"`
-	Banner themeBanner `json:"banner"`
-	Effect themeEffect `json:"effect"`
+	Colors themeColors       `json:"colors"`
+	Banner themeBanner       `json:"banner"`
+	Art    map[string]string `json:"art"`
+	Effect themeEffect       `json:"effect"`
+	Sheen  bool              `json:"sheen"`
 }
+
+var artSlots = map[string]bool{"side1": true, "hang": true, "footL": true, "footR": true}
 
 type themeWindow struct {
 	Start string `json:"start"`
@@ -91,6 +99,13 @@ func safeLink(s string) bool {
 	return strings.HasPrefix(s, "/") || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
 }
 
+func safeImage(s string) bool {
+	if strings.HasPrefix(s, "//") {
+		return false
+	}
+	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "/")
+}
+
 // ValidateThemeConfig checks the JSON stored in the theme_config setting. The storefront also
 // tolerates a bad value (it falls back to the seeded defaults); this keeps the CMS from saving one.
 func ValidateThemeConfig(raw string) error {
@@ -107,10 +122,21 @@ func ValidateThemeConfig(raw string) error {
 		}
 		for name, v := range map[string]string{
 			"primary": th.Colors.Primary, "accent": th.Colors.Accent, "background": th.Colors.Background,
-			"surface": th.Colors.Surface, "text": th.Colors.Text,
+			"surface": th.Colors.Surface, "text": th.Colors.Text, "dark": th.Colors.Dark, "darkWarm": th.Colors.DarkWarm,
 		} {
 			if !hexColor.MatchString(v) {
 				return themeConfigError{fmt.Sprintf("%s.colors.%s must be a #rrggbb colour", id, name)}
+			}
+		}
+		if th.Colors.Inlay != "" && !hexColor.MatchString(th.Colors.Inlay) {
+			return themeConfigError{fmt.Sprintf("%s.colors.inlay must be empty or a #rrggbb colour", id)}
+		}
+		for slot, u := range th.Art {
+			if !artSlots[slot] {
+				return themeConfigError{fmt.Sprintf("%s.art has an unknown slot %q", id, slot)}
+			}
+			if !safeImage(u) {
+				return themeConfigError{fmt.Sprintf("%s.art.%s must be an https URL or a site path", id, slot)}
 			}
 		}
 		if !validEffectTypes[th.Effect.Type] {
@@ -123,11 +149,11 @@ func ValidateThemeConfig(raw string) error {
 		if len([]rune(b.Title)) > 120 || len([]rune(b.Subtitle)) > 300 || len([]rune(b.CTALabel)) > 40 {
 			return themeConfigError{fmt.Sprintf("%s.banner text is too long", id)}
 		}
-		if b.Active && (strings.TrimSpace(b.Title) == "" || b.Image == "") {
-			return themeConfigError{fmt.Sprintf("%s.banner is active but has no title or image", id)}
+		if b.Active && b.Image == "" {
+			return themeConfigError{fmt.Sprintf("%s.banner is active but has no image", id)}
 		}
-		if b.Image != "" && !(strings.HasPrefix(b.Image, "https://") || strings.HasPrefix(b.Image, "/")) || strings.HasPrefix(b.Image, "//") {
-			return themeConfigError{fmt.Sprintf("%s.banner.image must be an https URL or a site path", id)}
+		if (b.Image != "" && !safeImage(b.Image)) || (b.ImageMob != "" && !safeImage(b.ImageMob)) {
+			return themeConfigError{fmt.Sprintf("%s.banner images must be an https URL or a site path", id)}
 		}
 		if b.CTALink != "" && !safeLink(b.CTALink) {
 			return themeConfigError{fmt.Sprintf("%s.banner.ctaLink must be a site path or http(s) URL", id)}

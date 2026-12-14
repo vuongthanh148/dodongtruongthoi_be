@@ -12,16 +12,16 @@ import (
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/domain"
 )
 
-// seededConfig reads the JSON literal that migration 034 seeds, so the test checks the real seed.
+// seededConfig reads the JSON literal that migration 036 seeds, so the test checks the real seed.
 func seededConfig(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile("../../migrations/034_theme_system.sql")
+	b, err := os.ReadFile("../../migrations/036_theme_config_dense_home.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := regexp.MustCompile(`'theme_config', '(\{.*\})'\)`).FindSubmatch(b)
 	if m == nil {
-		t.Fatal("seed JSON not found in migration 034")
+		t.Fatal("seed JSON not found in migration 036")
 	}
 	return strings.ReplaceAll(string(m[1]), "''", "'")
 }
@@ -60,8 +60,12 @@ func TestValidateThemeConfig_Rejects(t *testing.T) {
 		"data image": func(m map[string]any) {
 			theme(m, "tet")["banner"].(map[string]any)["image"] = "data:image/png;base64,AAAA"
 		},
-		"active no title": func(m map[string]any) { theme(m, "tet")["banner"].(map[string]any)["title"] = "" },
-		"missing theme":   func(m map[string]any) { delete(m["themes"].(map[string]any), "dong-dem") },
+		"active no image":  func(m map[string]any) { theme(m, "tet")["banner"].(map[string]any)["image"] = "" },
+		"bad dark":         func(m map[string]any) { theme(m, "tet")["colors"].(map[string]any)["dark"] = "black" },
+		"bad inlay":        func(m map[string]any) { theme(m, "tet")["colors"].(map[string]any)["inlay"] = "gold" },
+		"unknown art slot": func(m map[string]any) { theme(m, "tet")["art"].(map[string]any)["middle"] = "/x.webp" },
+		"js art":           func(m map[string]any) { theme(m, "tet")["art"].(map[string]any)["footL"] = "javascript:1" },
+		"missing theme":    func(m map[string]any) { delete(m["themes"].(map[string]any), "dong-dem") },
 		"bad date": func(m map[string]any) {
 			m["schedule"].(map[string]any)["windows"].(map[string]any)["tet"].(map[string]any)["start"] = "08/01/2027"
 		},
