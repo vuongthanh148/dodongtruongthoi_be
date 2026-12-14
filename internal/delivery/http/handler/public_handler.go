@@ -220,6 +220,12 @@ func (h *PublicHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		Items:         items,
 	})
 	if err != nil {
+		var verr usecase.OrderValidationError
+		if errors.As(err, &verr) {
+			// Same envelope as response.Error, plus the field so the client can mark it.
+			response.JSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": verr.Message, "field": verr.Field})
+			return
+		}
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}

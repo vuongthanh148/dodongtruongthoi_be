@@ -35,12 +35,20 @@ func NewOrderUsecase(
 }
 
 func (u *OrderUsecase) CreateOrder(ctx context.Context, req CreateOrderRequest) (domain.Order, error) {
-	phone := normalizeLookupPhone(strings.TrimSpace(req.Phone))
-	if phone == "" {
-		return domain.Order{}, errors.New("phone is required")
+	phone, err := validatePhone(req.Phone)
+	if err != nil {
+		return domain.Order{}, err
+	}
+	name, err := validateRecipientName(req.CustomerName)
+	if err != nil {
+		return domain.Order{}, err
+	}
+	address, err := validateAddress(req.Address)
+	if err != nil {
+		return domain.Order{}, err
 	}
 	if len(req.Items) == 0 {
-		return domain.Order{}, errors.New("items are required")
+		return domain.Order{}, OrderValidationError{"items", "Giỏ hàng đang trống."}
 	}
 
 	now := time.Now()
@@ -64,6 +72,16 @@ func (u *OrderUsecase) CreateOrder(ctx context.Context, req CreateOrderRequest) 
 		if in.SizeCode != nil {
 			sizeCode = strings.TrimSpace(*in.SizeCode)
 		}
+		// Older storefront builds sent the size row id instead of its code; map it so pricing is by code.
+		storedSize := in.SizeCode
+		for _, sz := range product.Sizes {
+			if sizeCode != "" && sz.ID == sizeCode && sz.SizeCode != "" {
+				sizeCode = sz.SizeCode
+				code := sz.SizeCode
+				storedSize = &code
+				break
+			}
+		}
 		if product.RequiresSize && sizeCode == "" {
 			return domain.Order{}, fmt.Errorf("size_code is required for product: %s", in.ProductID)
 		}
@@ -74,9 +92,9 @@ func (u *OrderUsecase) CreateOrder(ctx context.Context, req CreateOrderRequest) 
 		}
 
 		// The client's unitPrice is never read: the server computes every line price.
-		price := resolveStorefrontPrice(product, sizeCode, in.SelectedAttrs)
-		if price <= 0 {
-			return domain.Order{}, fmt.Errorf("invalid price for product: %s", in.ProductID)
+		price, ok := resolveStorefrontPrice(product, sizeCode, in.SelectedAttrs)
+		if !ok || price <= 0 {
+			return domain.Order{}, OrderValidationError{"items", fmt.Sprintf("Phiên bản đã chọn của “%s” hiện không có. Vui lòng chọn lại khổ, khung hoặc loại đồng.", product.Title)}
 		}
 
 		line := domain.OrderItem{
@@ -85,7 +103,7 @@ func (u *OrderUsecase) CreateOrder(ctx context.Context, req CreateOrderRequest) 
 			ProductID:       in.ProductID,
 			ProductTitle:    product.Title,
 			ProductSubtitle: product.Subtitle,
-			SizeCode:        in.SizeCode,
+			SizeCode:        storedSize,
 			SizeLabel:       in.SizeLabel,
 			SelectedAttrs:   in.SelectedAttrs,
 			Quantity:        qty,
@@ -99,8 +117,8 @@ func (u *OrderUsecase) CreateOrder(ctx context.Context, req CreateOrderRequest) 
 	order := domain.Order{
 		ID:            orderID,
 		Phone:         phone,
-		CustomerName:  req.CustomerName,
-		Address:       req.Address,
+		CustomerName:  &name,
+		Address:       &address,
 		Note:          req.Note,
 		Status:        "pending_confirm",
 		PaymentMethod: req.PaymentMethod,
@@ -239,34 +257,31 @@ func (u *OrderUsecase) CancelOrder(ctx context.Context, id string) error {
 	return orderNotCancellableError{status: latest.Status}
 }
 
-// resolveStorefrontPrice mirrors the storefront price (src/lib/sku.ts resolveSKUPrice, with the
-// fallback the product and cart pages pass: size price, then discount price, then list price).
-// Product prices already have campaign discounts applied by ProductUsecase.
-func resolveStorefrontPrice(product ProductPublic, sizeCode string, selectedAttrs map[string]string) int64 {
-	// Exact match: size and every SKU attr present in the selection with the same value.
-	// Extra selected attrs are display-only and ignored.
-	for _, s := range product.SKUs {
-		if skuSizeCodeMatches(s.SizeCode, sizeCode) && skuAttrsMatch(s.Attrs, selectedAttrs) && s.Price > 0 {
-			return s.Price
+// resolveStorefrontPrice returns the exact price of the chosen variant. When the product has a
+// priced matrix (SKUs), only an exact size + options match is purchasable: no size-only, size price
+// or base-price fallback, so an unavailable combination can never be ordered at another variant's price.
+// Products without any SKU keep the legacy size price / base price. Product prices already have
+// campaign discounts applied by ProductUsecase.
+func resolveStorefrontPrice(product ProductPublic, sizeCode string, selectedAttrs map[string]string) (int64, bool) {
+	if len(product.SKUs) > 0 {
+		for _, s := range product.SKUs {
+			if skuSizeCodeMatches(s.SizeCode, sizeCode) && skuAttrsMatch(s.Attrs, selectedAttrs) && s.Price > 0 {
+				return s.Price, true
+			}
 		}
-	}
-	// Size-only match: ignore the variant attrs.
-	for _, s := range product.SKUs {
-		if skuSizeCodeMatches(s.SizeCode, sizeCode) && s.Price > 0 {
-			return s.Price
-		}
+		return 0, false
 	}
 	if sizeCode != "" {
 		for _, size := range product.Sizes {
 			if size.SizeCode == sizeCode && size.Price > 0 {
-				return size.Price
+				return size.Price, true
 			}
 		}
 	}
 	if product.DiscountPrice != nil && *product.DiscountPrice > 0 {
-		return *product.DiscountPrice
+		return *product.DiscountPrice, true
 	}
-	return product.Price
+	return product.Price, product.Price > 0
 }
 
 // skuSizeCodeMatches compares a SKU size code with the selected one. An empty selected code

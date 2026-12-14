@@ -38,6 +38,9 @@ func newLookupCode() (string, error) {
 
 // normalizeLookupPhone removes spaces so "0988 123 456" and "0988123456" are the same phone.
 func normalizeLookupPhone(phone string) string {
+	if p, ok := CanonicalPhone(phone); ok {
+		return p
+	}
 	return strings.ReplaceAll(phone, " ", "")
 }
 

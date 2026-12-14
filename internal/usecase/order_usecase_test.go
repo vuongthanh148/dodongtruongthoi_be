@@ -208,7 +208,7 @@ func listProduct(basePrice int64) ProductPublic {
 }
 
 func orderRequest(item CreateOrderItem) CreateOrderRequest {
-	return CreateOrderRequest{Phone: "0988000888", Items: []CreateOrderItem{item}}
+	return CreateOrderRequest{Phone: "0988000888", CustomerName: strPtr("Nguyễn Văn An"), Address: strPtr("Số 12/3, ngõ 45, Đại Bái, Gia Bình, Bắc Ninh"), Items: []CreateOrderItem{item}}
 }
 
 func strPtr(s string) *string { return &s }
@@ -257,35 +257,84 @@ func TestCreateOrder_SKUMatchWinsOverBasePrice(t *testing.T) {
 	}
 }
 
-func TestCreateOrder_SKUAttrMissingFromSelectionDoesNotMatch(t *testing.T) {
+func TestCreateOrder_SKUAttrMissingFromSelectionIsRejected(t *testing.T) {
 	product := listProduct(8500000)
 	product.SKUs = []domain.ProductSKU{
-		{SizeCode: strPtr("L"), Attrs: map[string]string{"frame": ""}, Price: 9350000},
+		{SizeCode: strPtr("L"), Attrs: map[string]string{"frame": "gold"}, Price: 9350000},
 	}
-	u, _ := newCreateOrderUsecase(product)
+	u, repo := newCreateOrderUsecase(product)
 
-	// The SKU's frame is "" but the selection has no frame: that is not an exact match,
-	// and the size-only match still returns the SKU price.
-	ord, err := u.CreateOrder(context.Background(), orderRequest(CreateOrderItem{
+	// The selection has no frame, so it is not an exact match. There is no size-only or base-price fallback.
+	_, err := u.CreateOrder(context.Background(), orderRequest(CreateOrderItem{
 		ProductID: testProductID,
 		SizeCode:  strPtr("L"),
 		Quantity:  1,
 	}))
-	if err != nil {
-		t.Fatalf("CreateOrder returned error: %v", err)
+	var verr OrderValidationError
+	if !errors.As(err, &verr) || verr.Field != "items" {
+		t.Fatalf("err = %v, want an items validation error", err)
 	}
-	if got := ord.Items[0].UnitPrice; got != 9350000 {
-		t.Errorf("unit price = %d, want 9350000 (size-only SKU match)", got)
+	if len(repo.created) != 0 {
+		t.Errorf("%d orders created, want 0", len(repo.created))
 	}
 }
 
-func TestCreateOrder_SizePriceUsedWhenNoSKUMatches(t *testing.T) {
+func TestCreateOrder_UnavailableCombinationNeverPricedAsAnotherVariant(t *testing.T) {
+	product := listProduct(5500000)
+	product.SKUs = []domain.ProductSKU{
+		{SizeCode: strPtr("90-170"), Attrs: map[string]string{"khung": "gỗ sồi"}, Price: 5500000},
+		{SizeCode: strPtr("90-170"), Attrs: map[string]string{"khung": "lim"}, Price: 8500000},
+	}
+	u, repo := newCreateOrderUsecase(product)
+
+	for _, c := range []struct {
+		size  string
+		frame string
+	}{{"90-170", "hương đá"}, {"127-237", "gỗ sồi"}} {
+		_, err := u.CreateOrder(context.Background(), orderRequest(CreateOrderItem{
+			ProductID:     testProductID,
+			SizeCode:      strPtr(c.size),
+			SelectedAttrs: map[string]string{"khung": c.frame},
+			Quantity:      1,
+		}))
+		if err == nil {
+			t.Errorf("%s/%s: want rejection, got nil", c.size, c.frame)
+		}
+	}
+	if len(repo.created) != 0 {
+		t.Errorf("%d orders created, want 0", len(repo.created))
+	}
+}
+
+func TestCreateOrder_ExactMatrixPrices(t *testing.T) {
+	product := listProduct(5500000)
+	product.SKUs = []domain.ProductSKU{
+		{SizeCode: strPtr("90-170"), Attrs: map[string]string{"chat_lieu": "đồng vàng", "khung": "gỗ sồi"}, Price: 5500000},
+		{SizeCode: strPtr("90-170"), Attrs: map[string]string{"chat_lieu": "đồng đỏ", "khung": "gỗ sồi"}, Price: 6500000},
+		{SizeCode: strPtr("155-255"), Attrs: map[string]string{"chat_lieu": "đồng đỏ", "khung": "hương đá"}, Price: 19500000},
+	}
+	u, _ := newCreateOrderUsecase(product)
+	for _, c := range []struct {
+		size, mat, frame string
+		want             int64
+	}{{"90-170", "đồng vàng", "gỗ sồi", 5500000}, {"90-170", "đồng đỏ", "gỗ sồi", 6500000}, {"155-255", "đồng đỏ", "hương đá", 19500000}} {
+		ord, err := u.CreateOrder(context.Background(), orderRequest(CreateOrderItem{
+			ProductID: testProductID, SizeCode: strPtr(c.size), Quantity: 1,
+			SelectedAttrs: map[string]string{"chat_lieu": c.mat, "khung": c.frame},
+		}))
+		if err != nil {
+			t.Fatalf("%v: %v", c, err)
+		}
+		if ord.Items[0].UnitPrice != c.want {
+			t.Errorf("%v: price %d, want %d", c, ord.Items[0].UnitPrice, c.want)
+		}
+	}
+}
+
+func TestCreateOrder_SizePriceUsedWhenProductHasNoSKUs(t *testing.T) {
 	product := listProduct(8500000)
 	product.Sizes = []domain.ProductSize{
 		{SizeCode: "L", SizeLabel: "Lớn", Price: 7200000},
-	}
-	product.SKUs = []domain.ProductSKU{
-		{SizeCode: strPtr("S"), Attrs: map[string]string{}, Price: 5000000},
 	}
 	u, _ := newCreateOrderUsecase(product)
 
@@ -371,5 +420,91 @@ func TestCreateOrder_ReturnsAndStoresLookupCode(t *testing.T) {
 	}
 	if strings.ContainsAny(ord.LookupCode, "01IOL") {
 		t.Errorf("lookup code %q contains an ambiguous character", ord.LookupCode)
+	}
+}
+
+func TestCreateOrder_RequiresNameAndAddress(t *testing.T) {
+	bad := map[string]func(*CreateOrderRequest){
+		"nil name":        func(r *CreateOrderRequest) { r.CustomerName = nil },
+		"empty name":      func(r *CreateOrderRequest) { r.CustomerName = strPtr("") },
+		"spaces name":     func(r *CreateOrderRequest) { r.CustomerName = strPtr("   \t ") },
+		"digits name":     func(r *CreateOrderRequest) { r.CustomerName = strPtr("1234") },
+		"nil address":     func(r *CreateOrderRequest) { r.Address = nil },
+		"spaces address":  func(r *CreateOrderRequest) { r.Address = strPtr("     ") },
+		"too short":       func(r *CreateOrderRequest) { r.Address = strPtr("ab") },
+		"digits only":     func(r *CreateOrderRequest) { r.Address = strPtr("12345 678") },
+		"control address": func(r *CreateOrderRequest) { r.Address = strPtr("Số 1\x00 Đại Bái") },
+	}
+	for name, mutate := range bad {
+		u, repo := newCreateOrderUsecase(listProduct(8500000))
+		req := orderRequest(CreateOrderItem{ProductID: testProductID, Quantity: 1})
+		mutate(&req)
+		_, err := u.CreateOrder(context.Background(), req)
+		var verr OrderValidationError
+		if !errors.As(err, &verr) {
+			t.Errorf("%s: err = %v, want OrderValidationError", name, err)
+		}
+		if len(repo.created) != 0 {
+			t.Errorf("%s: order was created", name)
+		}
+	}
+}
+
+func TestCreateOrder_AcceptsVietnameseNamesAndAddresses(t *testing.T) {
+	names := []string{"Nguyễn Văn An", "Trần Thị Bích Ngọc", "Đặng Thị Hương", "Phạm Nguyễn Quỳnh Như", "Nguyễn Văn A-B", "O'Neil Trần"}
+	addrs := []string{
+		"Số 12/3, ngõ 45, Đại Bái, Gia Bình, Bắc Ninh",
+		"Thôn 3 - xã Đông Hưng, huyện Đông Hưng, tỉnh Thái Bình",
+		"Căn hộ A-1205, Tòa Park 7, KĐT Times City, 458 Minh Khai, Hai Bà Trưng, Hà Nội",
+		"72 Lê Thánh Tôn, P. Bến Nghé, Q.1, TP. Hồ Chí Minh",
+	}
+	for _, n := range names {
+		for _, a := range addrs {
+			u, _ := newCreateOrderUsecase(listProduct(8500000))
+			req := orderRequest(CreateOrderItem{ProductID: testProductID, Quantity: 1})
+			req.CustomerName, req.Address = strPtr(n), strPtr(a)
+			if _, err := u.CreateOrder(context.Background(), req); err != nil {
+				t.Errorf("%q / %q rejected: %v", n, a, err)
+			}
+		}
+	}
+}
+
+func TestCanonicalPhone(t *testing.T) {
+	valid := map[string]string{
+		"0912015596": "0912015596", "0912 015 596": "0912015596", "0912.015.596": "0912015596", "0912-015-596": "0912015596",
+		"+84912015596": "0912015596", "+84 912 015 596": "0912015596", "84912015596": "0912015596", "+84.912.015.596": "0912015596",
+		"0356789012": "0356789012", "0702345678": "0702345678", "0812345678": "0812345678", "0243 123 4567": "02431234567",
+	}
+	for in, want := range valid {
+		if got, ok := CanonicalPhone(in); !ok || got != want {
+			t.Errorf("CanonicalPhone(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	invalid := []string{"", "   ", "091201559", "09120155966", "0112345678", "0412345678", "0612345678", "0512345678", "abc0912015596", "0912 015 59a",
+		"+1 912 015 596", "+849120155", "12345", "00912015596", "0912,015,596", "0912015596 ext 2"}
+	for _, in := range invalid {
+		if got, ok := CanonicalPhone(in); ok {
+			t.Errorf("CanonicalPhone(%q) = %q, want invalid", in, got)
+		}
+	}
+}
+
+func TestCreateOrder_SizeRowIDIsMappedToSizeCode(t *testing.T) {
+	product := listProduct(5500000)
+	product.Sizes = []domain.ProductSize{{ID: "row-1", SizeCode: "90-170"}, {ID: "row-2", SizeCode: "127-237"}}
+	product.SKUs = []domain.ProductSKU{
+		{SizeCode: strPtr("90-170"), Attrs: map[string]string{"khung": "gỗ sồi"}, Price: 5500000},
+		{SizeCode: strPtr("127-237"), Attrs: map[string]string{"khung": "gỗ sồi"}, Price: 9500000},
+	}
+	u, _ := newCreateOrderUsecase(product)
+	ord, err := u.CreateOrder(context.Background(), orderRequest(CreateOrderItem{
+		ProductID: testProductID, SizeCode: strPtr("row-2"), SelectedAttrs: map[string]string{"khung": "gỗ sồi"}, Quantity: 1,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ord.Items[0].UnitPrice != 9500000 || ord.Items[0].SizeCode == nil || *ord.Items[0].SizeCode != "127-237" {
+		t.Errorf("got price %d size %v, want 9500000 / 127-237", ord.Items[0].UnitPrice, ord.Items[0].SizeCode)
 	}
 }
