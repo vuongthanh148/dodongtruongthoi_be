@@ -59,7 +59,7 @@ func TestUpdateSettings_ActiveTheme(t *testing.T) {
 		{name: "retired theme independence", in: map[string]string{"active_theme": "independence"}, wantErr: true, wantMsg: "unknown theme: independence"},
 		{name: "unknown theme dark", in: map[string]string{"active_theme": "dark"}, wantErr: true, wantMsg: "unknown theme: dark"},
 		{name: "empty theme rejected", in: map[string]string{"active_theme": ""}, wantErr: true, wantMsg: "unknown theme: "},
-		{name: "no active_theme key is allowed", in: map[string]string{"hotline": "0899012288"}},
+		{name: "no active_theme key is allowed", in: map[string]string{"hotline": "0912015596"}},
 	}
 
 	for _, tt := range tests {

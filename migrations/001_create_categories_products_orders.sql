@@ -177,7 +177,7 @@ CREATE TABLE site_settings (
 
 INSERT INTO site_settings (key, value) VALUES
     ('active_theme', 'default'),
-    ('hotline', '0899012288'),
+    ('hotline', '0912015596'),
     ('shop_name', 'Do Dong Truong Thoi')
 ON CONFLICT (key) DO NOTHING;
 

@@ -126,11 +126,11 @@ ON CONFLICT DO NOTHING;
 -- ===== Contact Links =====
 INSERT INTO contact_links (platform, label, url, sort_order, is_active)
 VALUES
-  ('zalo', 'Zalo', 'https://zalo.me/0899012288', 1, true),
+  ('zalo', 'Zalo', 'https://zalo.me/0912015596', 1, true),
   ('messenger', 'Messenger', 'https://m.me/dodongtruongthoi', 2, true),
   ('facebook', 'Facebook', 'https://facebook.com/dodongtruongthoi', 3, true),
   ('tiktok', 'TikTok', 'https://tiktok.com/@dodongtruongthoi', 4, true),
-  ('phone', 'Hotline', 'tel:0899012288', 5, true),
+  ('phone', 'Hotline', 'tel:0912015596', 5, true),
   ('email', 'Email', 'mailto:info@dodongtruongthoi.com', 6, true)
 ON CONFLICT DO NOTHING;
 

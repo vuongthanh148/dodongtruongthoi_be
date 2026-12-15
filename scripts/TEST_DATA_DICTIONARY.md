@@ -274,11 +274,11 @@ Represents all communication channels.
 
 | Platform | Label | URL | Active |
 |----------|-------|-----|--------|
-| zalo | Zalo | https://zalo.me/0899012288 | Yes |
+| zalo | Zalo | https://zalo.me/0912015596 | Yes |
 | messenger | Messenger | https://m.me/dodongtruongthoi | Yes |
 | facebook | Facebook | https://facebook.com/dodongtruongthoi | Yes |
 | tiktok | TikTok | https://tiktok.com/@dodongtruongthoi | Yes |
-| phone | Hotline | tel:0899012288 | Yes |
+| phone | Hotline | tel:0912015596 | Yes |
 | email | Email | mailto:info@dodongtruongthoi.com | Yes |
 
 ---
