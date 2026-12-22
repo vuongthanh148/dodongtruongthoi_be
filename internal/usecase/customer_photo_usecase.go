@@ -33,7 +33,7 @@ func (u *CustomerPhotoUsecase) ListCustomerPhotos(ctx context.Context, includeIn
 	return u.customerPhotoRepo.List(ctx, includeInactive)
 }
 
-func (u *CustomerPhotoUsecase) CreateCustomerPhoto(ctx context.Context, file interface{}, filename string, caption *string, isActive bool, sortOrder int) (domain.CustomerPhoto, error) {
+func (u *CustomerPhotoUsecase) CreateCustomerPhoto(ctx context.Context, file interface{}, filename string, caption *string, isActive bool, sortOrder int, productID *string) (domain.CustomerPhoto, error) {
 	if u.customerPhotoRepo == nil {
 		return domain.CustomerPhoto{}, errors.New("customer photo feature not configured")
 	}
@@ -50,6 +50,7 @@ func (u *CustomerPhotoUsecase) CreateCustomerPhoto(ctx context.Context, file int
 		ID:        uuid.NewString(),
 		ImageURL:  url,
 		Caption:   caption,
+		ProductID: productID,
 		SortOrder: sortOrder,
 		IsActive:  isActive,
 		CreatedAt: time.Now(),
@@ -63,15 +64,28 @@ func (u *CustomerPhotoUsecase) CreateCustomerPhoto(ctx context.Context, file int
 	return result, nil
 }
 
-func (u *CustomerPhotoUsecase) UpdateCustomerPhoto(ctx context.Context, id string, caption *string, isActive bool, sortOrder int) (domain.CustomerPhoto, error) {
+// UpdateCustomerPhoto changes a photo. productID: nil keeps the linked painting, "" removes the link.
+func (u *CustomerPhotoUsecase) UpdateCustomerPhoto(ctx context.Context, id string, caption *string, isActive bool, sortOrder int, productID *string) (domain.CustomerPhoto, error) {
 	if u.customerPhotoRepo == nil {
 		return domain.CustomerPhoto{}, errors.New("customer photo feature not configured")
 	}
 
+	existing, ok, err := u.customerPhotoRepo.Get(ctx, id)
+	if err != nil {
+		return domain.CustomerPhoto{}, err
+	}
+	if !ok {
+		return domain.CustomerPhoto{}, fmt.Errorf("%w: customer photo not found", domain.ErrNotFound)
+	}
+
 	photo := domain.CustomerPhoto{
 		Caption:   caption,
+		ProductID: existing.ProductID,
 		SortOrder: sortOrder,
 		IsActive:  isActive,
+	}
+	if productID != nil {
+		photo.ProductID = emptyToNil(productID)
 	}
 
 	updated, err := u.customerPhotoRepo.Update(ctx, id, photo)

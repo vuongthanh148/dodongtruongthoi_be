@@ -19,30 +19,38 @@ func NewProductSKURepository(pool *pgxpool.Pool) *ProductSKURepository {
 }
 
 func (r *ProductSKURepository) ListByProduct(ctx context.Context, productID string) ([]domain.ProductSKU, error) {
+	byProduct, err := r.ListByProducts(ctx, []string{productID})
+	if err != nil {
+		return nil, err
+	}
+	if skus, ok := byProduct[productID]; ok {
+		return skus, nil
+	}
+	return []domain.ProductSKU{}, nil
+}
+
+func (r *ProductSKURepository) ListByProducts(ctx context.Context, productIDs []string) (map[string][]domain.ProductSKU, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, product_id, size_code, attrs, price, sort_order, created_at
 		FROM product_skus
-		WHERE product_id = $1
-		ORDER BY sort_order, created_at`, productID)
+		WHERE product_id = ANY($1)
+		ORDER BY product_id, sort_order, created_at`, productIDs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	out := make([]domain.ProductSKU, 0)
+	out := make(map[string][]domain.ProductSKU, len(productIDs))
 	for rows.Next() {
 		var s domain.ProductSKU
 		var attrsJSON []byte
 		if err := rows.Scan(&s.ID, &s.ProductID, &s.SizeCode, &attrsJSON, &s.Price, &s.SortOrder, &s.CreatedAt); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(attrsJSON, &s.Attrs); err != nil {
+		if err := json.Unmarshal(attrsJSON, &s.Attrs); err != nil || s.Attrs == nil {
 			s.Attrs = map[string]string{}
 		}
-		if s.Attrs == nil {
-			s.Attrs = map[string]string{}
-		}
-		out = append(out, s)
+		out[s.ProductID] = append(out[s.ProductID], s)
 	}
 	return out, rows.Err()
 }

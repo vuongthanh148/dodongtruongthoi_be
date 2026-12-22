@@ -42,7 +42,7 @@ func (h *AdminHandler) UploadCustomerPhoto(w http.ResponseWriter, r *http.Reques
 		sortOrder, _ = strconv.Atoi(raw)
 	}
 
-	photo, err := h.platform.CreateCustomerPhoto(r.Context(), file, header.Filename, caption, isActive, sortOrder)
+	photo, err := h.platform.CreateCustomerPhoto(r.Context(), file, header.Filename, caption, isActive, sortOrder, ptrIfNotEmpty(r.FormValue("productId")))
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, "upload failed: "+err.Error())
 		return
@@ -62,13 +62,15 @@ func (h *AdminHandler) UpdateCustomerPhoto(w http.ResponseWriter, r *http.Reques
 		Caption   string `json:"caption"`
 		SortOrder int    `json:"sort_order"`
 		IsActive  bool   `json:"is_active"`
+		// Omitted = keep the linked painting, "" = unlink.
+		ProductID *string `json:"product_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		response.Error(w, http.StatusBadRequest, "invalid body")
 		return
 	}
 
-	updated, err := h.platform.UpdateCustomerPhoto(r.Context(), id, ptrIfNotEmpty(body.Caption), body.IsActive, body.SortOrder)
+	updated, err := h.platform.UpdateCustomerPhoto(r.Context(), id, ptrIfNotEmpty(body.Caption), body.IsActive, body.SortOrder, body.ProductID)
 	if err != nil {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return

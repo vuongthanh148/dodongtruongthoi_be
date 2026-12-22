@@ -40,6 +40,9 @@ type Image struct {
 	CreatedAt          time.Time `json:"created_at"`
 }
 
+// ProductOccasions are the gift occasions a painting can be offered for. The storefront uses the same ids in its URLs.
+var ProductOccasions = []string{"housewarming", "altar-room", "longevity", "grand-opening"}
+
 type Product struct {
 	ID             string            `json:"id"`
 	Title          string            `json:"title"`
@@ -55,6 +58,7 @@ type Product struct {
 	PurposePlace   []string          `json:"purpose_place,omitempty"`
 	PurposeUse     []string          `json:"purpose_use,omitempty"`
 	PurposeAvoid   []string          `json:"purpose_avoid,omitempty"`
+	Occasions      []string          `json:"occasions"` // gift occasions, see ProductOccasions
 	Specs          map[string]string `json:"specs,omitempty"`
 	RequiresSize   bool              `json:"requires_size"`
 	IsActive       bool              `json:"is_active"`
@@ -193,6 +197,7 @@ type CustomerPhoto struct {
 	ID        string    `json:"id"`
 	ImageURL  string    `json:"image_url"`
 	Caption   *string   `json:"caption,omitempty"`
+	ProductID *string   `json:"product_id"` // painting shown in the photo; nil = not linked
 	SortOrder int       `json:"sort_order"`
 	IsActive  bool      `json:"is_active"`
 	CreatedAt time.Time `json:"created_at"`
