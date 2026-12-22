@@ -40,6 +40,28 @@ func (r *ReviewRepository) List(ctx context.Context, productID string) ([]domain
 	return reviews, rows.Err()
 }
 
+func (r *ReviewRepository) ListByProducts(ctx context.Context, productIDs []string) (map[string][]domain.Review, error) {
+	rows, err := r.pool.Query(ctx,
+		"SELECT id, product_id, reviewer_name, rating, body, is_approved, created_at FROM reviews WHERE product_id = ANY($1) AND is_approved = true ORDER BY created_at DESC",
+		productIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[string][]domain.Review, len(productIDs))
+	for rows.Next() {
+		var rev domain.Review
+		if err := rows.Scan(
+			&rev.ID, &rev.ProductID, &rev.ReviewerName, &rev.Rating, &rev.Body, &rev.IsApproved, &rev.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		out[rev.ProductID] = append(out[rev.ProductID], rev)
+	}
+	return out, rows.Err()
+}
+
 func (r *ReviewRepository) ListAll(ctx context.Context, approved *bool) ([]domain.Review, error) {
 	query := "SELECT id, product_id, reviewer_name, rating, body, is_approved, created_at FROM reviews"
 

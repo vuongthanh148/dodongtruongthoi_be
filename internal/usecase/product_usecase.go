@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,13 +52,9 @@ func (u *ProductUsecase) ListProducts(ctx context.Context, q domain.ProductQuery
 		return nil, err
 	}
 
-	items := make([]ProductPublic, 0, len(products))
-	for _, p := range products {
-		pub, err := u.buildProductPublic(ctx, p)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, pub)
+	items, err := u.buildProductsPublic(ctx, products)
+	if err != nil {
+		return nil, err
 	}
 
 	switch q.Sort {
@@ -98,8 +95,11 @@ func (u *ProductUsecase) GetProduct(ctx context.Context, id string, includeInact
 	if !ok {
 		return ProductPublic{}, false, nil
 	}
-	pub, err := u.buildProductPublic(ctx, p)
-	return pub, true, err
+	items, err := u.buildProductsPublic(ctx, []domain.Product{p})
+	if err != nil {
+		return ProductPublic{}, true, err
+	}
+	return items[0], true, nil
 }
 
 func (u *ProductUsecase) ListAllProducts(ctx context.Context) ([]ProductPublic, error) {
@@ -108,13 +108,9 @@ func (u *ProductUsecase) ListAllProducts(ctx context.Context) ([]ProductPublic, 
 		return nil, err
 	}
 
-	items := make([]ProductPublic, 0, len(products))
-	for _, p := range products {
-		pub, err := u.buildProductPublic(ctx, p)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, pub)
+	items, err := u.buildProductsPublic(ctx, products)
+	if err != nil {
+		return nil, err
 	}
 
 	sort.Slice(items, func(i, j int) bool {
@@ -139,6 +135,12 @@ func (u *ProductUsecase) CreateProduct(ctx context.Context, p domain.Product) (d
 	if p.BasePrice < 0 {
 		return domain.Product{}, fmt.Errorf("%w: base_price must not be negative", domain.ErrInvalidInput)
 	}
+
+	occasions, err := validOccasions(p.Occasions)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	p.Occasions = occasions
 
 	// Verify category exists
 	_, ok, err := u.categoryRepo.Get(ctx, p.CategoryID, true)
@@ -219,6 +221,13 @@ func (u *ProductUsecase) UpdateProduct(ctx context.Context, id string, updates d
 	if updates.PurposeAvoid != nil {
 		existing.PurposeAvoid = updates.PurposeAvoid
 	}
+	if updates.Occasions != nil {
+		occasions, err := validOccasions(updates.Occasions)
+		if err != nil {
+			return domain.Product{}, err
+		}
+		existing.Occasions = occasions
+	}
 	if updates.Specs != nil {
 		existing.Specs = updates.Specs
 	}
@@ -238,6 +247,25 @@ func (u *ProductUsecase) UpdateProduct(ctx context.Context, id string, updates d
 	existing.UpdatedAt = time.Now()
 
 	return u.productRepo.Update(ctx, id, existing)
+}
+
+// validOccasions returns the known occasions in display order, without repeats. An unknown id is an error.
+func validOccasions(ids []string) ([]string, error) {
+	chosen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		chosen[id] = true
+	}
+	out := make([]string, 0, len(chosen))
+	for _, id := range domain.ProductOccasions {
+		if chosen[id] {
+			out = append(out, id)
+			delete(chosen, id)
+		}
+	}
+	for id := range chosen {
+		return nil, fmt.Errorf("%w: unknown occasion %q", domain.ErrInvalidInput, id)
+	}
+	return out, nil
 }
 
 func (u *ProductUsecase) DeleteProduct(ctx context.Context, id string) error {
@@ -261,30 +289,13 @@ func (u *ProductUsecase) SetProductSizes(ctx context.Context, productID string, 
 		return nil, errors.New("product not found")
 	}
 
-	// Delete existing sizes
-	if err := u.productSizeRepo.DeleteByProduct(ctx, productID); err != nil {
-		return nil, err
-	}
-
-	// Create new sizes
-	if len(sizes) == 0 {
-		return []domain.ProductSize{}, nil
-	}
-
-	result := make([]domain.ProductSize, 0, len(sizes))
 	for i := range sizes {
 		sizes[i].ProductID = productID
 		if sizes[i].ID == "" {
 			sizes[i].ID = uuid.New().String()
 		}
-		created, err := u.productSizeRepo.Create(ctx, sizes[i])
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, created)
 	}
-
-	return result, nil
+	return u.productSizeRepo.ReplaceByProduct(ctx, productID, sizes)
 }
 
 func (u *ProductUsecase) ListProductImages(ctx context.Context, productID string) ([]domain.ProductImage, error) {
@@ -334,44 +345,75 @@ func (u *ProductUsecase) DetachProductImage(ctx context.Context, productID, prod
 	return u.productImageRepo.Detach(ctx, productImageID)
 }
 
-func (u *ProductUsecase) buildProductPublic(ctx context.Context, p domain.Product) (ProductPublic, error) {
+// buildProductsPublic adds prices, sizes, SKUs, images and ratings to products. Everything is loaded for all products
+// at once and in parallel, so the time does not grow with the number of products.
+func (u *ProductUsecase) buildProductsPublic(ctx context.Context, products []domain.Product) ([]ProductPublic, error) {
+	items := make([]ProductPublic, 0, len(products))
+	if len(products) == 0 {
+		return items, nil
+	}
+	ids := make([]string, len(products))
+	for i, p := range products {
+		ids[i] = p.ID
+	}
+
+	var (
+		campaigns []runningCampaign
+		reviews   map[string][]domain.Review
+		sizes     map[string][]domain.ProductSize
+		images    map[string][]domain.ProductImage
+		skus      map[string][]domain.ProductSKU
+	)
+	err := inParallel(
+		func() (err error) { campaigns, err = u.runningCampaigns(ctx); return },
+		func() (err error) { reviews, err = u.reviewRepo.ListByProducts(ctx, ids); return },
+		func() (err error) { sizes, err = u.productSizeRepo.ListByProducts(ctx, ids); return },
+		func() (err error) { images, err = u.productImageRepo.ListByProducts(ctx, ids); return },
+		func() (err error) { skus, err = u.productSKURepo.ListByProducts(ctx, ids); return },
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, p := range products {
+		rule, hasRule := bestCampaignDiscount(campaigns, p.ID, p.BasePrice)
+		items = append(items, buildProductPublic(p, rule, hasRule, reviews[p.ID], sizes[p.ID], images[p.ID], skus[p.ID]))
+	}
+	return items, nil
+}
+
+// inParallel runs the loads at the same time and returns the first error, if any.
+func inParallel(loads ...func() error) error {
+	errs := make([]error, len(loads))
+	var wg sync.WaitGroup
+	for i, load := range loads {
+		wg.Add(1)
+		go func(i int, load func() error) {
+			defer wg.Done()
+			errs[i] = load()
+		}(i, load)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func buildProductPublic(
+	p domain.Product, rule campaignDiscount, hasRule bool,
+	reviews []domain.Review, sizes []domain.ProductSize, images []domain.ProductImage, skus []domain.ProductSKU,
+) ProductPublic {
 	price := p.BasePrice
 	var discountPrice *int64
-
-	rule, hasRule, err := u.activeCampaignDiscount(ctx, p.ID, p.BasePrice)
-	if err != nil {
-		return ProductPublic{}, err
-	}
 	if hasRule {
 		dp := rule.apply(p.BasePrice)
 		discountPrice = &dp
 	}
-
-	// Get reviews for this product
-	reviews, err := u.reviewRepo.List(ctx, p.ID)
-	if err != nil {
-		return ProductPublic{}, err
-	}
-
-	// Get sizes for this product
-	sizes, err := u.productSizeRepo.ListByProduct(ctx, p.ID)
-	if err != nil {
-		return ProductPublic{}, err
-	}
-
-	// Get images for this product
-	images, err := u.productImageRepo.ListByProduct(ctx, p.ID)
-	if err != nil {
-		return ProductPublic{}, err
-	}
 	if images == nil {
 		images = []domain.ProductImage{}
-	}
-
-	// Get SKUs for this product
-	skus, err := u.productSKURepo.ListByProduct(ctx, p.ID)
-	if err != nil {
-		return ProductPublic{}, err
 	}
 	if skus == nil {
 		skus = []domain.ProductSKU{}
@@ -423,7 +465,7 @@ func (u *ProductUsecase) buildProductPublic(ctx context.Context, p domain.Produc
 		Images:        images,
 		Rating:        rating,
 		ReviewCount:   count,
-	}, nil
+	}
 }
 
 func (u *ProductUsecase) GetSKUs(ctx context.Context, productID string) ([]domain.ProductSKU, error) {
@@ -439,6 +481,13 @@ func (u *ProductUsecase) SetSKUs(ctx context.Context, productID string, skus []d
 	}
 	if !ok {
 		return fmt.Errorf("%w: product not found", domain.ErrNotFound)
+	}
+
+	// A price of 0 would put the painting on sale for free.
+	for _, s := range skus {
+		if s.Price <= 0 {
+			return fmt.Errorf("%w: mỗi phiên bản phải có giá lớn hơn 0", domain.ErrInvalidInput)
+		}
 	}
 
 	if err := u.productSKURepo.SetByProduct(ctx, productID, skus); err != nil {
@@ -490,52 +539,52 @@ func (d campaignDiscount) apply(price int64) int64 {
 	return out
 }
 
-// activeCampaignDiscount returns the active campaign rule that gives the lowest price
-// for basePrice. found is false when no active, in-window campaign includes the product.
-func (u *ProductUsecase) activeCampaignDiscount(ctx context.Context, productID string, basePrice int64) (campaignDiscount, bool, error) {
-	now := time.Now()
-	var best campaignDiscount
-	bestPrice := int64(0)
-	found := false
+// runningCampaign is a campaign that is active now, with the products it covers.
+type runningCampaign struct {
+	rule     campaignDiscount
+	products map[string]bool
+}
 
+func (u *ProductUsecase) runningCampaigns(ctx context.Context) ([]runningCampaign, error) {
 	campaigns, err := u.campaignRepo.List(ctx, true)
 	if err != nil {
-		return campaignDiscount{}, false, err
+		return nil, err
 	}
-
-	for _, campaign := range campaigns {
-		if !campaign.IsActive {
+	now := time.Now()
+	var out []runningCampaign
+	for _, c := range campaigns {
+		if !c.IsActive || now.Before(c.StartsAt) || now.After(c.EndsAt) {
 			continue
 		}
-		if now.Before(campaign.StartsAt) || now.After(campaign.EndsAt) {
-			continue
-		}
-
-		productIDs, err := u.campaignRepo.GetProductIDs(ctx, campaign.ID)
+		productIDs, err := u.campaignRepo.GetProductIDs(ctx, c.ID)
 		if err != nil {
-			return campaignDiscount{}, false, err
+			return nil, err
 		}
+		covered := make(map[string]bool, len(productIDs))
+		for _, id := range productIDs {
+			covered[id] = true
+		}
+		out = append(out, runningCampaign{
+			rule:     campaignDiscount{id: c.ID, kind: c.DiscountType, value: c.DiscountValue},
+			products: covered,
+		})
+	}
+	return out, nil
+}
 
-		inCampaign := false
-		for _, pid := range productIDs {
-			if pid == productID {
-				inCampaign = true
-				break
-			}
-		}
-		if !inCampaign {
+// bestCampaignDiscount returns the running campaign rule that gives the lowest price for basePrice.
+// found is false when no running campaign includes the product.
+func bestCampaignDiscount(campaigns []runningCampaign, productID string, basePrice int64) (best campaignDiscount, found bool) {
+	bestPrice := int64(0)
+	for _, c := range campaigns {
+		if !c.products[productID] {
 			continue
 		}
-
-		rule := campaignDiscount{id: campaign.ID, kind: campaign.DiscountType, value: campaign.DiscountValue}
-		candidate := rule.apply(basePrice)
-		if !found || candidate < bestPrice {
-			best = rule
-			bestPrice = candidate
-			found = true
+		if candidate := c.rule.apply(basePrice); !found || candidate < bestPrice {
+			best, bestPrice, found = c.rule, candidate, true
 		}
 	}
-	return best, found, nil
+	return best, found
 }
 
 // Helper functions for string operations

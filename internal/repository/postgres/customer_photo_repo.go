@@ -18,7 +18,7 @@ func NewCustomerPhotoRepository(pool *pgxpool.Pool) *CustomerPhotoRepository {
 }
 
 func (r *CustomerPhotoRepository) List(ctx context.Context, includeInactive bool) ([]domain.CustomerPhoto, error) {
-	query := "SELECT id, image_url, caption, sort_order, is_active, created_at FROM customer_photos"
+	query := "SELECT id, image_url, caption, sort_order, is_active, created_at, product_id FROM customer_photos"
 	if !includeInactive {
 		query += " WHERE is_active = true"
 	}
@@ -33,7 +33,7 @@ func (r *CustomerPhotoRepository) List(ctx context.Context, includeInactive bool
 	var photos []domain.CustomerPhoto
 	for rows.Next() {
 		var p domain.CustomerPhoto
-		if err := rows.Scan(&p.ID, &p.ImageURL, &p.Caption, &p.SortOrder, &p.IsActive, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.ImageURL, &p.Caption, &p.SortOrder, &p.IsActive, &p.CreatedAt, &p.ProductID); err != nil {
 			return nil, err
 		}
 		photos = append(photos, p)
@@ -42,10 +42,10 @@ func (r *CustomerPhotoRepository) List(ctx context.Context, includeInactive bool
 }
 
 func (r *CustomerPhotoRepository) Get(ctx context.Context, id string) (domain.CustomerPhoto, bool, error) {
-	query := "SELECT id, image_url, caption, sort_order, is_active, created_at FROM customer_photos WHERE id = $1"
+	query := "SELECT id, image_url, caption, sort_order, is_active, created_at, product_id FROM customer_photos WHERE id = $1"
 
 	var p domain.CustomerPhoto
-	err := r.pool.QueryRow(ctx, query, id).Scan(&p.ID, &p.ImageURL, &p.Caption, &p.SortOrder, &p.IsActive, &p.CreatedAt)
+	err := r.pool.QueryRow(ctx, query, id).Scan(&p.ID, &p.ImageURL, &p.Caption, &p.SortOrder, &p.IsActive, &p.CreatedAt, &p.ProductID)
 	if err != nil {
 		if err.Error() == "no rows in result set" {
 			return domain.CustomerPhoto{}, false, nil
@@ -56,13 +56,13 @@ func (r *CustomerPhotoRepository) Get(ctx context.Context, id string) (domain.Cu
 }
 
 func (r *CustomerPhotoRepository) Create(ctx context.Context, p domain.CustomerPhoto) (domain.CustomerPhoto, error) {
-	query := `INSERT INTO customer_photos (id, image_url, caption, sort_order, is_active, created_at)
-	VALUES ($1, $2, $3, $4, $5, $6)
-	RETURNING id, image_url, caption, sort_order, is_active, created_at`
+	query := `INSERT INTO customer_photos (id, image_url, caption, sort_order, is_active, created_at, product_id)
+	VALUES ($1, $2, $3, $4, $5, $6, $7)
+	RETURNING id, image_url, caption, sort_order, is_active, created_at, product_id`
 
 	err := r.pool.QueryRow(ctx, query,
-		p.ID, p.ImageURL, p.Caption, p.SortOrder, p.IsActive, p.CreatedAt,
-	).Scan(&p.ID, &p.ImageURL, &p.Caption, &p.SortOrder, &p.IsActive, &p.CreatedAt)
+		p.ID, p.ImageURL, p.Caption, p.SortOrder, p.IsActive, p.CreatedAt, p.ProductID,
+	).Scan(&p.ID, &p.ImageURL, &p.Caption, &p.SortOrder, &p.IsActive, &p.CreatedAt, &p.ProductID)
 
 	return p, err
 }
@@ -73,12 +73,12 @@ func (r *CustomerPhotoRepository) Update(ctx context.Context, id string, p domai
 	}
 
 	query := `UPDATE customer_photos
-	SET caption = $2, sort_order = $3, is_active = $4
+	SET caption = $2, sort_order = $3, is_active = $4, product_id = $5
 	WHERE id = $1
-	RETURNING id, image_url, caption, sort_order, is_active, created_at`
+	RETURNING id, image_url, caption, sort_order, is_active, created_at, product_id`
 
-	err := r.pool.QueryRow(ctx, query, id, p.Caption, p.SortOrder, p.IsActive).
-		Scan(&p.ID, &p.ImageURL, &p.Caption, &p.SortOrder, &p.IsActive, &p.CreatedAt)
+	err := r.pool.QueryRow(ctx, query, id, p.Caption, p.SortOrder, p.IsActive, p.ProductID).
+		Scan(&p.ID, &p.ImageURL, &p.Caption, &p.SortOrder, &p.IsActive, &p.CreatedAt, &p.ProductID)
 
 	return p, err
 }

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
@@ -19,38 +20,47 @@ func NewProductImageRepository(pool *pgxpool.Pool) *ProductImageRepository {
 }
 
 func (r *ProductImageRepository) ListByProduct(ctx context.Context, productID string) ([]domain.ProductImage, error) {
+	byProduct, err := r.ListByProducts(ctx, []string{productID})
+	if err != nil {
+		return nil, err
+	}
+	if images, ok := byProduct[productID]; ok {
+		return images, nil
+	}
+	return []domain.ProductImage{}, nil
+}
+
+// ListByProducts reads images and their attrs in one query (attrs as a JSON list per image).
+func (r *ProductImageRepository) ListByProducts(ctx context.Context, productIDs []string) (map[string][]domain.ProductImage, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT pi.id, pi.product_id, pi.image_id, i.url, i.name, pi.sort_order, pi.created_at
+		SELECT pi.id, pi.product_id, pi.image_id, i.url, i.name, pi.sort_order, pi.created_at,
+			COALESCE((
+				SELECT json_agg(json_build_object('key', a.attr_key, 'value', a.attr_value) ORDER BY a.attr_key)
+				FROM product_image_attrs a WHERE a.product_image_id = pi.id
+			), '[]'::json)
 		FROM product_images pi
 		JOIN images i ON i.id = pi.image_id
-		WHERE pi.product_id = $1
-		ORDER BY pi.sort_order, pi.created_at`, productID)
+		WHERE pi.product_id = ANY($1)
+		ORDER BY pi.product_id, pi.sort_order, pi.created_at`, productIDs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	out := make([]domain.ProductImage, 0)
+	out := make(map[string][]domain.ProductImage, len(productIDs))
 	for rows.Next() {
 		var img domain.ProductImage
-		if err := rows.Scan(&img.ID, &img.ProductID, &img.ImageID, &img.URL, &img.Name, &img.SortOrder, &img.CreatedAt); err != nil {
+		var attrsJSON []byte
+		if err := rows.Scan(&img.ID, &img.ProductID, &img.ImageID, &img.URL, &img.Name, &img.SortOrder, &img.CreatedAt, &attrsJSON); err != nil {
 			return nil, err
 		}
-		out = append(out, img)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// Load attrs for each product_image
-	for i := range out {
-		attrs, err := r.loadAttrs(ctx, out[i].ID)
-		if err != nil {
+		img.Attrs = []domain.VariantAttr{}
+		if err := json.Unmarshal(attrsJSON, &img.Attrs); err != nil {
 			return nil, err
 		}
-		out[i].Attrs = attrs
+		out[img.ProductID] = append(out[img.ProductID], img)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (r *ProductImageRepository) Get(ctx context.Context, id string) (domain.ProductImage, bool, error) {

@@ -23,7 +23,7 @@ func NewProductRepository(pool *pgxpool.Pool) *ProductRepository {
 const productColumns = `
 	p.id, p.title, p.subtitle, c.slug AS category_id, p.badge, p.base_price, p.description, p.meaning,
 	p.variant_options, p.default_variant, p.zodiac_ids, p.purpose_place, p.purpose_use,
-	p.purpose_avoid, p.specs, p.requires_size, p.is_active, p.sort_order, p.created_at, p.updated_at`
+	p.purpose_avoid, p.occasions, p.specs, p.requires_size, p.is_active, p.sort_order, p.created_at, p.updated_at`
 
 const productFrom = `FROM products p JOIN categories c ON c.id = p.category_id`
 
@@ -35,7 +35,7 @@ func scanProduct(row pgx.Row) (domain.Product, error) {
 		&p.ID, &p.Title, &p.Subtitle, &p.CategoryID, &p.Badge, &p.BasePrice,
 		&p.Description, &p.Meaning,
 		&variantOptionsRaw, &defaultVariantRaw,
-		&p.ZodiacIDs, &p.PurposePlace, &p.PurposeUse, &p.PurposeAvoid,
+		&p.ZodiacIDs, &p.PurposePlace, &p.PurposeUse, &p.PurposeAvoid, &p.Occasions,
 		&p.Specs, &p.RequiresSize, &p.IsActive, &p.SortOrder, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
@@ -137,15 +137,18 @@ func (r *ProductRepository) Create(ctx context.Context, p domain.Product) (domai
 	if p.PurposeAvoid == nil {
 		p.PurposeAvoid = []string{}
 	}
+	if p.Occasions == nil {
+		p.Occasions = []string{}
+	}
 	variantOptionsJSON, _ := json.Marshal(p.VariantOptions)
 	defaultVariantJSON, _ := json.Marshal(p.DefaultVariant)
 
 	query := `INSERT INTO products (
 		id, title, subtitle, category_id, badge, base_price, description, meaning,
 		variant_options, default_variant, zodiac_ids, purpose_place, purpose_use,
-		purpose_avoid, specs, requires_size, is_active, sort_order, created_at, updated_at
+		purpose_avoid, specs, requires_size, is_active, sort_order, created_at, updated_at, occasions
 	) VALUES (
-		$1,$2,$3,(SELECT id FROM categories WHERE slug = $4),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20
+		$1,$2,$3,(SELECT id FROM categories WHERE slug = $4),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21
 	) RETURNING created_at, updated_at`
 
 	err := r.pool.QueryRow(ctx, query,
@@ -153,7 +156,7 @@ func (r *ProductRepository) Create(ctx context.Context, p domain.Product) (domai
 		p.Description, p.Meaning,
 		variantOptionsJSON, defaultVariantJSON,
 		p.ZodiacIDs, p.PurposePlace, p.PurposeUse, p.PurposeAvoid,
-		p.Specs, p.RequiresSize, p.IsActive, p.SortOrder, p.CreatedAt, p.UpdatedAt,
+		p.Specs, p.RequiresSize, p.IsActive, p.SortOrder, p.CreatedAt, p.UpdatedAt, p.Occasions,
 	).Scan(&p.CreatedAt, &p.UpdatedAt)
 
 	return p, err
@@ -185,6 +188,7 @@ func (r *ProductRepository) Update(ctx context.Context, id string, p domain.Prod
 		requires_size  = $16,
 		is_active      = $17,
 		sort_order     = $18,
+		occasions      = COALESCE($19::text[], '{}'),
 		updated_at     = now()
 	WHERE id = $1`
 
@@ -193,7 +197,7 @@ func (r *ProductRepository) Update(ctx context.Context, id string, p domain.Prod
 		p.Description, p.Meaning,
 		variantOptionsJSON, defaultVariantJSON,
 		p.ZodiacIDs, p.PurposePlace, p.PurposeUse, p.PurposeAvoid,
-		p.Specs, p.RequiresSize, p.IsActive, p.SortOrder,
+		p.Specs, p.RequiresSize, p.IsActive, p.SortOrder, p.Occasions,
 	)
 	if err != nil {
 		return domain.Product{}, err

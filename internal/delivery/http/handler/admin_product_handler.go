@@ -63,6 +63,7 @@ func (h *AdminHandler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 		PurposePlace   []string                `json:"purpose_place"`
 		PurposeUse     []string                `json:"purpose_use"`
 		PurposeAvoid   []string                `json:"purpose_avoid"`
+		Occasions      []string                `json:"occasions"`
 		Specs          map[string]string       `json:"specs"`
 		RequiresSize   bool                    `json:"requires_size"`
 	}
@@ -90,6 +91,7 @@ func (h *AdminHandler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 		PurposePlace:   body.PurposePlace,
 		PurposeUse:     body.PurposeUse,
 		PurposeAvoid:   body.PurposeAvoid,
+		Occasions:      body.Occasions,
 		Specs:          body.Specs,
 		RequiresSize:   body.RequiresSize,
 	}
@@ -123,6 +125,7 @@ func (h *AdminHandler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 		PurposePlace   []string                `json:"purpose_place"`
 		PurposeUse     []string                `json:"purpose_use"`
 		PurposeAvoid   []string                `json:"purpose_avoid"`
+		Occasions      []string                `json:"occasions"`
 		Specs          map[string]string       `json:"specs"`
 		RequiresSize   *bool                   `json:"requires_size"`
 		IsActive       *bool                   `json:"is_active"`
@@ -154,6 +157,7 @@ func (h *AdminHandler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 		PurposePlace:   body.PurposePlace,
 		PurposeUse:     body.PurposeUse,
 		PurposeAvoid:   body.PurposeAvoid,
+		Occasions:      body.Occasions,
 		Specs:          body.Specs,
 		SortOrder:      body.SortOrder,
 	}

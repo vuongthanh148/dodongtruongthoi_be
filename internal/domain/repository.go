@@ -35,6 +35,8 @@ type ImageRepository interface {
 // ProductImageRepository manages product→image join + attrs
 type ProductImageRepository interface {
 	ListByProduct(ctx context.Context, productID string) ([]ProductImage, error)
+	// ListByProducts loads the images of many products at once, grouped by product id.
+	ListByProducts(ctx context.Context, productIDs []string) (map[string][]ProductImage, error)
 	Get(ctx context.Context, id string) (ProductImage, bool, error)
 	Attach(ctx context.Context, img ProductImage) (ProductImage, error)
 	SetAttrs(ctx context.Context, productImageID string, attrs []VariantAttr) error
@@ -45,6 +47,10 @@ type ProductImageRepository interface {
 // ProductSizeRepository defines product size data operations
 type ProductSizeRepository interface {
 	ListByProduct(ctx context.Context, productID string) ([]ProductSize, error)
+	// ListByProducts loads the sizes of many products at once, grouped by product id.
+	ListByProducts(ctx context.Context, productIDs []string) (map[string][]ProductSize, error)
+	// ReplaceByProduct swaps all sizes of a product in one transaction: all of them or none.
+	ReplaceByProduct(ctx context.Context, productID string, sizes []ProductSize) ([]ProductSize, error)
 	Get(ctx context.Context, id string) (ProductSize, bool, error)
 	Create(ctx context.Context, s ProductSize) (ProductSize, error)
 	Update(ctx context.Context, id string, s ProductSize) (ProductSize, error)
@@ -55,6 +61,8 @@ type ProductSizeRepository interface {
 // ProductSKURepository manages SKU-based pricing (size × variant combo → price)
 type ProductSKURepository interface {
 	ListByProduct(ctx context.Context, productID string) ([]ProductSKU, error)
+	// ListByProducts loads the SKUs of many products at once, grouped by product id.
+	ListByProducts(ctx context.Context, productIDs []string) (map[string][]ProductSKU, error)
 	SetByProduct(ctx context.Context, productID string, skus []ProductSKU) error
 }
 
@@ -72,6 +80,8 @@ type CampaignRepository interface {
 // ReviewRepository defines review data operations
 type ReviewRepository interface {
 	List(ctx context.Context, productID string) ([]Review, error)
+	// ListByProducts loads the approved reviews of many products at once, grouped by product id.
+	ListByProducts(ctx context.Context, productIDs []string) (map[string][]Review, error)
 	ListAll(ctx context.Context, approved *bool) ([]Review, error)
 	Create(ctx context.Context, rev Review) (Review, error)
 	UpdateApproval(ctx context.Context, id string, isApproved bool) error

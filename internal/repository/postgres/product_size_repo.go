@@ -38,6 +38,50 @@ func (r *ProductSizeRepository) ListByProduct(ctx context.Context, productID str
 	return sizes, rows.Err()
 }
 
+func (r *ProductSizeRepository) ListByProducts(ctx context.Context, productIDs []string) (map[string][]domain.ProductSize, error) {
+	rows, err := r.pool.Query(ctx,
+		"SELECT id, product_id, size_label, size_code, price, sort_order FROM product_sizes WHERE product_id = ANY($1) ORDER BY product_id, sort_order, size_code ASC",
+		productIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[string][]domain.ProductSize, len(productIDs))
+	for rows.Next() {
+		var s domain.ProductSize
+		if err := rows.Scan(&s.ID, &s.ProductID, &s.SizeLabel, &s.SizeCode, &s.Price, &s.SortOrder); err != nil {
+			return nil, err
+		}
+		out[s.ProductID] = append(out[s.ProductID], s)
+	}
+	return out, rows.Err()
+}
+
+func (r *ProductSizeRepository) ReplaceByProduct(ctx context.Context, productID string, sizes []domain.ProductSize) ([]domain.ProductSize, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	if _, err := tx.Exec(ctx, "DELETE FROM product_sizes WHERE product_id = $1", productID); err != nil {
+		return nil, err
+	}
+	out := make([]domain.ProductSize, 0, len(sizes))
+	for _, s := range sizes {
+		if err := tx.QueryRow(ctx, `INSERT INTO product_sizes (id, product_id, size_label, size_code, price, sort_order)
+			VALUES ($1, $2, $3, $4, $5, $6)
+			RETURNING id, product_id, size_label, size_code, price, sort_order`,
+			s.ID, productID, s.SizeLabel, s.SizeCode, s.Price, s.SortOrder,
+		).Scan(&s.ID, &s.ProductID, &s.SizeLabel, &s.SizeCode, &s.Price, &s.SortOrder); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, tx.Commit(ctx)
+}
+
 func (r *ProductSizeRepository) Get(ctx context.Context, id string) (domain.ProductSize, bool, error) {
 	query := "SELECT id, product_id, size_label, size_code, price, sort_order FROM product_sizes WHERE id = $1"
 
