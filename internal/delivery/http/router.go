@@ -54,7 +54,8 @@ func loggerExceptWebhooks(next http.Handler) http.Handler {
 	logged := middleware.Logger(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// /oauth/ carries a one-time code in the query string: keep it out of logs.
-		if strings.HasPrefix(r.URL.Path, "/webhooks/") || strings.HasPrefix(r.URL.Path, "/oauth/") {
+		// The public cache's own internal loads are not visitor requests either.
+		if authmiddleware.IsCacheLoad(r.Context()) || strings.HasPrefix(r.URL.Path, "/webhooks/") || strings.HasPrefix(r.URL.Path, "/oauth/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -62,6 +63,17 @@ func loggerExceptWebhooks(next http.Handler) http.Handler {
 	})
 }
 
+// contentLanguage marks API answers as Vietnamese.
+func contentLanguage(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Content-Language", "vi")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// NewRouter builds the routes. publicCache may be nil (cache off).
 func NewRouter(
 	cfg *config.Config,
 	healthHandler *handler.HealthHandler,
@@ -72,6 +84,7 @@ func NewRouter(
 	tiktokOAuthHandler *handler.TikTokOAuthHandler,
 	adminTikTokSyncHandler *handler.AdminTikTokSyncHandler,
 	platformUsecase *usecase.PlatformUsecase,
+	publicCache *authmiddleware.PublicCache,
 ) http.Handler {
 	r := chi.NewRouter()
 
@@ -79,6 +92,12 @@ func NewRouter(
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer)
 	r.Use(loggerExceptWebhooks)
+	r.Use(contentLanguage)
+	if publicCache != nil {
+		// After the logger (hits are still logged) and before routing.
+		publicCache.SetRouter(r)
+		r.Use(publicCache.Middleware)
+	}
 	r.Use(middleware.Timeout(30 * time.Second))
 
 	// Per-IP rate limiters for public endpoints (10 req/min per route).
@@ -93,9 +112,12 @@ func NewRouter(
 
 	r.Get("/health", healthHandler.GetHealth)
 
-	// Commit this instance runs (Render sets RENDER_GIT_COMMIT), to confirm a deploy.
+	// Commit this instance runs (Render sets RENDER_GIT_COMMIT, deploy.sh sets APP_COMMIT), to confirm a deploy.
 	r.Get("/version", func(w http.ResponseWriter, _ *http.Request) {
 		commit := os.Getenv("RENDER_GIT_COMMIT")
+		if commit == "" {
+			commit = os.Getenv("APP_COMMIT")
+		}
 		if commit == "" {
 			commit = "unknown"
 		}
