@@ -79,7 +79,7 @@ Turn it off with `PUBLIC_CACHE: "off"` in `docker-compose.yml`, then `deploy.sh`
 ## 6. Render and switching back
 
 Render keeps running the same code with the cache off. Its address and secrets are untouched.
-TikTok still calls Render (`API_PUBLIC_URL` in `docker-compose.yml` points there) until TikTok's side is moved.
+TikTok calls this server (`API_PUBLIC_URL`). Moving it is described in `docs/TIKTOK_LEAD_SYNC.md`.
 
 To switch the shop to this server, change the API address of the front end to `https://api.dodong.store`
 and redeploy it. **To switch back**, set it to the Render address again and redeploy; nothing else needs

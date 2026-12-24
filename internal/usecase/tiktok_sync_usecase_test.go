@@ -58,7 +58,16 @@ func (f *fakeAPI) Subscribe(_ context.Context, _, lib, cb string) (string, error
 func (f *fakeAPI) Subscriptions(context.Context) ([]tiktok.Subscription, error) {
 	return f.subs, f.listErr
 }
-func (f *fakeAPI) Unsubscribe(context.Context, string) error { f.subs = nil; return nil }
+func (f *fakeAPI) Unsubscribe(_ context.Context, id string) error {
+	var keep []tiktok.Subscription
+	for _, s := range f.subs {
+		if s.ID != id {
+			keep = append(keep, s)
+		}
+	}
+	f.subs = keep
+	return nil
+}
 
 type memConn struct {
 	c  domain.TikTokConnection
@@ -232,6 +241,22 @@ func TestSubscribeCreatesThenReusesAndVerifies(t *testing.T) {
 	}
 	if _, err := u.Subscribe(ctx); err != nil || api.subscribe != 1 {
 		t.Fatalf("second call must reuse (creates=%d, err=%v)", api.subscribe, err)
+	}
+}
+
+func TestSubscribeRemovesOnlyOurOldAddress(t *testing.T) {
+	u, api, conns, _ := newSync()
+	ctx := context.Background()
+	conns.c, conns.ok = domain.TikTokConnection{AccessTokenEnc: "sealed:t", SubscriptionID: "OLD"}, true
+	api.subs = []tiktok.Subscription{
+		{ID: "OLD", Entity: "LEAD", CallbackURL: "https://old.example/webhooks/tiktok-leads/urltok"},
+		{ID: "OTHER", Entity: "LEAD", CallbackURL: "https://crm.example/hook"},
+	}
+	if id, err := u.Subscribe(ctx); err != nil || id != "S1" || conns.c.SubscriptionID != "S1" {
+		t.Fatalf("id=%q err=%v conn=%+v", id, err, conns.c)
+	}
+	if len(api.subs) != 2 || api.subs[0].ID != "OTHER" || api.subs[1].ID != "S1" {
+		t.Fatalf("subs after move: %+v", api.subs)
 	}
 }
 

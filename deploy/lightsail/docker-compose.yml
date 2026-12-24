@@ -34,8 +34,8 @@ services:
       TZ: Asia/Ho_Chi_Minh
       PORT: "8080"
       APP_ENV: production
-      # TikTok still calls Render. Change this only together with the TikTok app settings (README.md).
-      API_PUBLIC_URL: https://dodongtruongthoi-api.onrender.com
+      # TikTok calls this address. After changing it: subscribe again in the admin (docs/TIKTOK_LEAD_SYNC.md).
+      API_PUBLIC_URL: https://api.dodong.store
       PUBLIC_CACHE: "on"
       GOMEMLIMIT: 230MiB # makes the Go GC work harder before the 300m container limit is hit
 
@@ -51,8 +51,8 @@ services:
       TZ: Asia/Ho_Chi_Minh
       PORT: "8080"
       APP_ENV: production
-      # TikTok still calls Render. Change this only together with the TikTok app settings (README.md).
-      API_PUBLIC_URL: https://dodongtruongthoi-api.onrender.com
+      # TikTok calls this address. After changing it: subscribe again in the admin (docs/TIKTOK_LEAD_SYNC.md).
+      API_PUBLIC_URL: https://api.dodong.store
       PUBLIC_CACHE: "off"
       GOMEMLIMIT: 230MiB
 

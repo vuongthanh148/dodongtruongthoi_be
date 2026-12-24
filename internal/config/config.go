@@ -65,8 +65,9 @@ func Load() (*Config, error) {
 		TikTokAPIBase:    strings.TrimSpace(os.Getenv("TIKTOK_API_BASE")),
 		TikTokLibraryID:  getEnv("TIKTOK_LIBRARY_ID", "7316012341567570177"),
 		TikTokFormPageID: getEnv("TIKTOK_FORM_PAGE_ID", "7316012341567602945"),
-		PublicURL: strings.TrimRight(firstNonEmpty(os.Getenv("API_PUBLIC_URL"), os.Getenv("RENDER_EXTERNAL_URL"),
-			"https://dodongtruongthoi-api.onrender.com"), "/"),
+		// RENDER_EXTERNAL_URL is not used on purpose: the Render standby shares the database, and its
+		// daily TikTok check must look for the same subscription as the main server.
+		PublicURL: strings.TrimRight(firstNonEmpty(os.Getenv("API_PUBLIC_URL"), "https://api.dodong.store"), "/"),
 	}
 
 	cfg.PublicCache = strings.EqualFold(strings.TrimSpace(os.Getenv("PUBLIC_CACHE")), "on")
