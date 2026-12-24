@@ -11,7 +11,7 @@ TikTok --webhook--> POST /webhooks/tiktok-leads/<token> --> tiktok_leads --> CMS
 Whether TikTok fires the webhook for **organic** form leads is unproven until step 6.
 Step 3 (download) proves whether the API can see organic leads at all.
 
-## Environment (Render service `dodongtruongthoi-api`)
+## Environment (`/opt/dodong/api.env` on the server; same values on the Render standby)
 
 | Variable | Purpose |
 |---|---|
@@ -19,7 +19,7 @@ Step 3 (download) proves whether the API can see organic leads at all.
 | `TIKTOK_APP_SECRET` | token exchange, OAuth state signing, token encryption. Rotating it means re-authorizing |
 | `TIKTOK_WEBHOOK_SECRET` | **leave empty.** TikTok signs webhooks with the app secret, which the server uses. A value here is only an extra accepted secret |
 | `TIKTOK_WEBHOOK_URL_TOKEN` | secret path segment of the callback URL |
-| `API_PUBLIC_URL` | optional; default `https://dodongtruongthoi-api.onrender.com` |
+| `API_PUBLIC_URL` | optional; default `https://api.dodong.store`. Must be the same on every server that shares the database |
 | `TIKTOK_LIBRARY_ID`, `TIKTOK_FORM_PAGE_ID` | optional; default to the IDs above |
 
 The access token is **not** an env var: it is stored encrypted (AES-GCM) in table `tiktok_connection`.
@@ -42,7 +42,7 @@ Jobs run in the background; poll `status` until `job.state` is `done` or `failed
 ## Steps
 
 1. **Muse - portal redirect URL.** In the developer app set the advertiser redirect URL to exactly
-   `https://dodongtruongthoi-api.onrender.com/oauth/tiktok/callback` (replace the placeholder
+   `https://api.dodong.store/oauth/tiktok/callback` (replace the placeholder
    `https://dodong.store/`). Save. Merge + deploy this branch first so the endpoint exists.
 2. **Thành - consent.** Muse logs in to the CMS API, calls `authorize-url`, and opens `authorize_url`
    in Thành's Chrome. Thành, as Business Center admin, approves the app for the Business Center
@@ -63,6 +63,15 @@ Jobs run in the background; poll `status` until `job.state` is `done` or `failed
    organic leads but the webhook does not fire -> switch to polling (design fallback 1).
 7. **Optional backfill.** `POST jobs/import` once to bring in the 2 leads of 2026-12-09.
    Do not run `import` routinely: it re-adds leads staff deleted in the CMS.
+
+## Moving to another address
+
+1. Change `API_PUBLIC_URL` in `deploy/lightsail/docker-compose.yml` and the default in `internal/config/config.go`; deploy.
+2. Subscribe again (`POST subscription`, or the button in the admin). The new subscription is created and
+   confirmed first; only then are the ones with our webhook path on another address removed.
+3. Send a mock lead, look for `tiktok webhook: signature ok` in the new server's log, delete the mock lead.
+4. Set the redirect URL in the TikTok developer app (step 1 above). It only matters for the next consent:
+   the stored token keeps working.
 
 ## Health and failure modes
 

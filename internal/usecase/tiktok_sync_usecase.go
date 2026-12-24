@@ -229,7 +229,8 @@ func (u *TikTokSyncUsecase) hasOurSubscription(subs []tiktok.Subscription) (stri
 }
 
 // Subscribe registers the callback for the form library, reusing an existing
-// identical subscription, then confirms it with /subscription/get/.
+// identical subscription, then confirms it with /subscription/get/. Once ours is
+// confirmed, subscriptions left on a previous address of this API are removed.
 func (u *TikTokSyncUsecase) Subscribe(ctx context.Context) (string, error) {
 	tok, err := u.token(ctx)
 	if err != nil {
@@ -255,7 +256,26 @@ func (u *TikTokSyncUsecase) Subscribe(ctx context.Context) (string, error) {
 		return "", err
 	}
 	log.Printf("tiktok subscription active: id=%s", id)
+	for _, s := range subs {
+		if !u.isPreviousAddress(s) {
+			continue
+		}
+		// Not fatal: an extra delivery is stored once anyway, and the next Subscribe tries again.
+		if err := u.api.Unsubscribe(ctx, s.ID); err != nil {
+			log.Printf("tiktok old subscription not removed: id=%s: %v", s.ID, err)
+			continue
+		}
+		log.Printf("tiktok old subscription removed: id=%s", s.ID)
+	}
 	return id, nil
+}
+
+// isPreviousAddress reports a lead subscription with our exact webhook path on another host.
+func (u *TikTokSyncUsecase) isPreviousAddress(s tiktok.Subscription) bool {
+	theirs, err1 := url.Parse(s.CallbackURL)
+	ours, err2 := url.Parse(u.CallbackURL())
+	return err1 == nil && err2 == nil && s.ID != "" && strings.EqualFold(s.Entity, "LEAD") &&
+		theirs.Path == ours.Path && theirs.Host != ours.Host
 }
 
 func (u *TikTokSyncUsecase) Unsubscribe(ctx context.Context) error {
