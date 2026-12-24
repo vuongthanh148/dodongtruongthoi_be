@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // zone data inside the binary, so TZ=Asia/Ho_Chi_Minh works on a bare image
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,6 +18,7 @@ import (
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/config"
 	httpdelivery "github.com/vuongthanh148/dodongtruongthoi_be/internal/delivery/http"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/delivery/http/handler"
+	"github.com/vuongthanh148/dodongtruongthoi_be/internal/delivery/http/middleware"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/domain"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/database"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/storage"
@@ -103,8 +105,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to set up tiktok sync: %v", err)
 	}
+	var publicCache *middleware.PublicCache
+	if cfg.PublicCache {
+		publicCache = middleware.NewPublicCache(middleware.PublicCacheConfig{Boundaries: campaignBoundaries(platformUsecase)})
+		log.Println("✓ Public read cache on")
+	}
 	router := httpdelivery.NewRouter(cfg, healthHandler, publicHandler, adminHandler, tiktokLeadHandler,
-		adminTikTokLeadHandler, handler.NewTikTokOAuthHandler(tiktokSync), handler.NewAdminTikTokSyncHandler(tiktokSync), platformUsecase)
+		adminTikTokLeadHandler, handler.NewTikTokOAuthHandler(tiktokSync), handler.NewAdminTikTokSyncHandler(tiktokSync), platformUsecase, publicCache)
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
@@ -127,6 +134,10 @@ func main() {
 		go keepAwake(url+"/health", 10*time.Minute)
 	}
 
+	if publicCache != nil {
+		go publicCache.Warm(context.Background())
+	}
+
 	healthCtx, stopHealth := context.WithCancel(context.Background())
 	defer stopHealth()
 	go tiktokSync.RunHealthLoop(healthCtx, 2*time.Minute, 24*time.Hour)
@@ -143,6 +154,22 @@ func main() {
 		log.Printf("graceful shutdown failed: %v", err)
 	}
 	log.Println("server stopped")
+}
+
+// campaignBoundaries lists every campaign start and end time. A cached price
+// must not outlive the next one, because campaigns change prices by the clock.
+func campaignBoundaries(p *usecase.PlatformUsecase) func(context.Context) ([]time.Time, error) {
+	return func(ctx context.Context) ([]time.Time, error) {
+		campaigns, err := p.ListAllCampaigns(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]time.Time, 0, 2*len(campaigns))
+		for _, c := range campaigns {
+			out = append(out, c.StartsAt, c.EndsAt)
+		}
+		return out, nil
+	}
 }
 
 // newTikTokSync wires lead sync. Without TIKTOK_APP_SECRET the token cannot be

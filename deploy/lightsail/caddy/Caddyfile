@@ -1,0 +1,44 @@
+{
+	# Port 80 is closed on this server: certificates come from the TLS-ALPN challenge on 443,
+	# and there is no HTTP listener to redirect from.
+	auto_https disable_redirects
+
+	# Logs go to stderr. No access log is switched on. Error lines can still carry the request
+	# address, so for /webhooks/ (secret token in the path) and /oauth/ (one-time code in the
+	# query) the whole address is replaced.
+	log {
+		output stderr
+		format filter {
+			wrap json
+			request>uri regexp ^/(?:webhooks|oauth)/.* /REDACTED-secret-path
+		}
+	}
+}
+
+api.dodong.store {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	encode zstd gzip
+
+	# Admin image uploads: the app reads up to 32 MB of form data, Cloudinary's free plan
+	# accepts images up to 10 MB. 25 MB leaves room for the form around the file.
+	request_body {
+		max_size 25MB
+	}
+
+	# HSTS stays off until the switch to this server is final.
+
+	# X-Forwarded-For: Caddy ignores any value the client sent and sets it to the real client
+	# address (no trusted_proxies configured). The app's rate limiter reads this header.
+	# If Cloudflare is ever put in front, this must change: see ProxyClientIP in
+	# internal/delivery/http/middleware/rate_limit.go.
+	# While a deploy replaces the API container, requests wait for the new one instead of failing.
+	reverse_proxy api:8080 {
+		lb_try_duration 30s
+		lb_try_interval 250ms
+	}
+}

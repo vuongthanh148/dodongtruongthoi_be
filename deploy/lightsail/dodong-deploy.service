@@ -1,0 +1,13 @@
+[Unit]
+Description=Deploy the Dodong API (build, test beside the running one, switch)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Optional file with BRANCH=main (or another branch while testing).
+EnvironmentFile=-/opt/dodong/deploy.conf
+ExecStart=/opt/dodong/repo/deploy/lightsail/deploy.sh
+TimeoutStartSec=30min
+Nice=10

@@ -1,0 +1,14 @@
+# Not needed to build the server. migrations/ and cmd/ must stay: the SQL files are embedded.
+.git
+.github
+.claude
+.env
+.env.*
+docs
+scripts
+deploy
+*.md
+Makefile
+docker-compose.yml
+render.yaml
+package-lock.json

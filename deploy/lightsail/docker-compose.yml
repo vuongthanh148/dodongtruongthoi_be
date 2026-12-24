@@ -1,0 +1,85 @@
+# The API (Go) and Caddy (HTTPS). Run from /opt/dodong/repo/deploy/lightsail by deploy.sh.
+# Secrets live in /opt/dodong/api.env, never in this repository.
+name: dodong
+
+x-api: &api
+  env_file:
+    - path: /opt/dodong/api.env
+      format: raw # values are used exactly as written, so a "$" in a password is safe
+  expose: ["8080"] # reachable from Caddy only, not published to the internet
+  networks: [web]
+  mem_limit: 300m
+  read_only: true
+  tmpfs: ["/tmp"]
+  user: "65534:65534"
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+    interval: 5s
+    timeout: 3s
+    retries: 3
+    start_period: 20s
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  api:
+    <<: *api
+    image: dodong-api:current
+    container_name: dodong-api
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      PORT: "8080"
+      APP_ENV: production
+      # TikTok still calls Render. Change this only together with the TikTok app settings (README.md).
+      API_PUBLIC_URL: https://dodongtruongthoi-api.onrender.com
+      PUBLIC_CACHE: "on"
+      GOMEMLIMIT: 230MiB # makes the Go GC work harder before the 300m container limit is hit
+
+  # Used only by deploy.sh: starts the new build next to the running one to test it
+  # before anything is switched. Never starts with a plain "docker compose up".
+  api-candidate:
+    <<: *api
+    profiles: ["candidate"]
+    image: dodong-api:${CANDIDATE_TAG:-none}
+    container_name: dodong-api-candidate
+    restart: "no"
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      PORT: "8080"
+      APP_ENV: production
+      # TikTok still calls Render. Change this only together with the TikTok app settings (README.md).
+      API_PUBLIC_URL: https://dodongtruongthoi-api.onrender.com
+      PUBLIC_CACHE: "off"
+      GOMEMLIMIT: 230MiB
+
+  caddy:
+    image: caddy:2.10-alpine
+    container_name: dodong-caddy
+    restart: unless-stopped
+    ports:
+      - "443:443/tcp"
+      - "443:443/udp" # HTTP/3
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      # The folder, not the file: git replaces files on update, and a mounted file would stay the old one.
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data # certificates: keep this volume
+      - caddy_config:/config
+    networks: [web]
+    mem_limit: 128m
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+networks:
+  web:
+
+volumes:
+  caddy_data:
+  caddy_config:

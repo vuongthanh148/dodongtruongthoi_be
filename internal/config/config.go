@@ -32,6 +32,8 @@ type Config struct {
 	TikTokLibraryID  string
 	TikTokFormPageID string
 	PublicURL        string // this API's public https URL, no trailing slash
+
+	PublicCache bool // PUBLIC_CACHE=on: keep public reads in memory (off by default)
 }
 
 func Load() (*Config, error) {
@@ -66,6 +68,8 @@ func Load() (*Config, error) {
 		PublicURL: strings.TrimRight(firstNonEmpty(os.Getenv("API_PUBLIC_URL"), os.Getenv("RENDER_EXTERNAL_URL"),
 			"https://dodongtruongthoi-api.onrender.com"), "/"),
 	}
+
+	cfg.PublicCache = strings.EqualFold(strings.TrimSpace(os.Getenv("PUBLIC_CACHE")), "on")
 
 	return cfg, nil
 }
