@@ -42,3 +42,20 @@ api.dodong.store {
 		lb_try_interval 250ms
 	}
 }
+
+# >>> wangwang (added by wangwang go-live; remove these lines to take the site down)
+wangwang.dodong.store {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	encode gzip
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy wangwang:8790 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}
+# <<< wangwang
