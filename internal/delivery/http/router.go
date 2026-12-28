@@ -83,6 +83,7 @@ func NewRouter(
 	adminTikTokLeadHandler *handler.AdminTikTokLeadHandler,
 	tiktokOAuthHandler *handler.TikTokOAuthHandler,
 	adminTikTokSyncHandler *handler.AdminTikTokSyncHandler,
+	adminSEOHandler *handler.AdminSEOHandler,
 	platformUsecase *usecase.PlatformUsecase,
 	publicCache *authmiddleware.PublicCache,
 ) http.Handler {
@@ -230,6 +231,9 @@ func NewRouter(
 				r.Put("/contact-messages/{id}", adminHandler.SetContactMessageHandled)
 
 				r.Get("/audit-log", adminHandler.ListAuditLogs)
+
+				r.Get("/seo", adminSEOHandler.Get)
+				r.Post("/seo/check", adminSEOHandler.Check)
 
 				r.Get("/tiktok/status", adminTikTokSyncHandler.Status)
 				r.Get("/tiktok/authorize-url", adminTikTokSyncHandler.AuthorizeURL)
