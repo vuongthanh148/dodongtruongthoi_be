@@ -64,6 +64,7 @@ within 60 s it goes back by itself. A commit that failed is not retried until a 
 | Restart API | `sudo docker restart dodong-api` |
 | Status | `sudo docker ps` (both should say `healthy`/`Up`) |
 | Roll back | `sudo /opt/dodong/repo/deploy/lightsail/deploy.sh --rollback` (run twice to undo) |
+| Google key for /admin/seo | see `docs/SEO_DASHBOARD.md` |
 | Stop auto deploy | `sudo systemctl disable --now dodong-deploy.timer` |
 
 Containers start again after a reboot by themselves.

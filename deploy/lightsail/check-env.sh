@@ -33,7 +33,8 @@ TIKTOK_WEBHOOK_SECRET:0:1
 TIKTOK_LIBRARY_ID:0:1
 TIKTOK_FORM_PAGE_ID:0:1
 TIKTOK_API_BASE:0:1
-API_PUBLIC_URL:0:8"
+API_PUBLIC_URL:0:8
+GOOGLE_SEO_KEY_B64:0:1000"
 
 # length of the value of KEY (last assignment wins), or "none" when the key is absent
 value_length() {

@@ -21,6 +21,7 @@ import (
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/delivery/http/middleware"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/domain"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/database"
+	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/google"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/storage"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/infrastructure/tiktok"
 	"github.com/vuongthanh148/dodongtruongthoi_be/internal/repository/postgres"
@@ -105,13 +106,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to set up tiktok sync: %v", err)
 	}
+	seoUsecase := newSEO(cfg, dbPool)
 	var publicCache *middleware.PublicCache
 	if cfg.PublicCache {
 		publicCache = middleware.NewPublicCache(middleware.PublicCacheConfig{Boundaries: campaignBoundaries(platformUsecase)})
 		log.Println("✓ Public read cache on")
 	}
 	router := httpdelivery.NewRouter(cfg, healthHandler, publicHandler, adminHandler, tiktokLeadHandler,
-		adminTikTokLeadHandler, handler.NewTikTokOAuthHandler(tiktokSync), handler.NewAdminTikTokSyncHandler(tiktokSync), platformUsecase, publicCache)
+		adminTikTokLeadHandler, handler.NewTikTokOAuthHandler(tiktokSync), handler.NewAdminTikTokSyncHandler(tiktokSync), handler.NewAdminSEOHandler(seoUsecase), platformUsecase, publicCache)
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
@@ -141,6 +143,8 @@ func main() {
 	healthCtx, stopHealth := context.WithCancel(context.Background())
 	defer stopHealth()
 	go tiktokSync.RunHealthLoop(healthCtx, 2*time.Minute, 24*time.Hour)
+	// The first look waits until deploy.sh has removed its short test container.
+	go seoUsecase.RunDaily(healthCtx, 3*time.Minute)
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
@@ -191,6 +195,25 @@ func newTikTokSync(cfg *config.Config, pool *pgxpool.Pool, leads *usecase.TikTok
 		postgres.NewTikTokConnectionRepository(pool), postgres.NewTikTokLeadRepository(pool), box)
 	leads.AfterIngest = sync.QueueFill
 	return sync, nil
+}
+
+// newSEO wires the SEO dashboard. A missing or broken key is not fatal: the admin page explains it.
+func newSEO(cfg *config.Config, pool *pgxpool.Pool) *usecase.SEOUsecase {
+	settings := usecase.SEOConfig{Site: cfg.SearchConsoleSite, PropertyID: cfg.GA4PropertyID}
+	repo := postgres.NewSEORepository(pool)
+	if cfg.GoogleSEOKey == "" {
+		return usecase.NewSEOUsecase(settings, repo, nil)
+	}
+	client, err := google.NewClient(google.Config{
+		KeyB64: cfg.GoogleSEOKey, Site: cfg.SearchConsoleSite, PropertyID: cfg.GA4PropertyID, SitemapURL: cfg.SitemapURL,
+	})
+	if err != nil {
+		log.Printf("warning: seo dashboard: %v", err)
+		settings.BadKey = true
+		return usecase.NewSEOUsecase(settings, repo, nil)
+	}
+	log.Println("✓ Google SEO key loaded")
+	return usecase.NewSEOUsecase(settings, repo, client)
 }
 
 func keepAwake(url string, every time.Duration) {

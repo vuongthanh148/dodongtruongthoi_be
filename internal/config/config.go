@@ -33,6 +33,12 @@ type Config struct {
 	TikTokFormPageID string
 	PublicURL        string // this API's public https URL, no trailing slash
 
+	// SEO dashboard. The key is the service account JSON file as one line of base64; empty = not set up.
+	GoogleSEOKey      string
+	SearchConsoleSite string
+	GA4PropertyID     string
+	SitemapURL        string
+
 	PublicCache bool // PUBLIC_CACHE=on: keep public reads in memory (off by default)
 }
 
@@ -69,6 +75,11 @@ func Load() (*Config, error) {
 		// daily TikTok check must look for the same subscription as the main server.
 		PublicURL: strings.TrimRight(firstNonEmpty(os.Getenv("API_PUBLIC_URL"), "https://api.dodong.store"), "/"),
 	}
+
+	cfg.GoogleSEOKey = strings.TrimSpace(os.Getenv("GOOGLE_SEO_KEY_B64"))
+	cfg.SearchConsoleSite = getEnv("SEARCH_CONSOLE_SITE", "sc-domain:dodong.store")
+	cfg.GA4PropertyID = getEnv("GA4_PROPERTY_ID", "571037633")
+	cfg.SitemapURL = getEnv("SITEMAP_URL", "https://www.dodong.store/sitemap.xml")
 
 	cfg.PublicCache = strings.EqualFold(strings.TrimSpace(os.Getenv("PUBLIC_CACHE")), "on")
 
