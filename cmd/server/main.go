@@ -107,13 +107,17 @@ func main() {
 		log.Fatalf("failed to set up tiktok sync: %v", err)
 	}
 	seoUsecase := newSEO(cfg, dbPool)
+	botSwitchHandler := handler.NewBotSwitchHandler(postgres.NewBotSwitchRepository(dbPool),
+		func(r *http.Request, entityType, entityID, action, actor string, before, after any) {
+			platformUsecase.RecordEntry(r.Context(), entityType, entityID, action, actor, before, after)
+		})
 	var publicCache *middleware.PublicCache
 	if cfg.PublicCache {
 		publicCache = middleware.NewPublicCache(middleware.PublicCacheConfig{Boundaries: campaignBoundaries(platformUsecase)})
 		log.Println("✓ Public read cache on")
 	}
 	router := httpdelivery.NewRouter(cfg, healthHandler, publicHandler, adminHandler, tiktokLeadHandler,
-		adminTikTokLeadHandler, handler.NewTikTokOAuthHandler(tiktokSync), handler.NewAdminTikTokSyncHandler(tiktokSync), handler.NewAdminSEOHandler(seoUsecase), platformUsecase, publicCache)
+		adminTikTokLeadHandler, handler.NewTikTokOAuthHandler(tiktokSync), handler.NewAdminTikTokSyncHandler(tiktokSync), handler.NewAdminSEOHandler(seoUsecase), botSwitchHandler, platformUsecase, publicCache)
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
