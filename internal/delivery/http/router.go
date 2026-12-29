@@ -84,6 +84,7 @@ func NewRouter(
 	tiktokOAuthHandler *handler.TikTokOAuthHandler,
 	adminTikTokSyncHandler *handler.AdminTikTokSyncHandler,
 	adminSEOHandler *handler.AdminSEOHandler,
+	botSwitchHandler *handler.BotSwitchHandler,
 	platformUsecase *usecase.PlatformUsecase,
 	publicCache *authmiddleware.PublicCache,
 ) http.Handler {
@@ -138,6 +139,9 @@ func NewRouter(
 	// Browser redirect from TikTok after consent. Signed state required.
 	oauthLimiter := authmiddleware.NewRateLimiter(20, time.Minute)
 	r.With(oauthLimiter.Middleware()).Get("/oauth/tiktok/callback", tiktokOAuthHandler.Callback)
+
+	// The Messenger bot asks before each message. Private network only, see State.
+	r.Get("/internal/bot-switches/{page}", botSwitchHandler.State)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/health", healthHandler.GetHealth)
@@ -234,6 +238,9 @@ func NewRouter(
 
 				r.Get("/seo", adminSEOHandler.Get)
 				r.Post("/seo/check", adminSEOHandler.Check)
+
+				r.Get("/bot-switches", botSwitchHandler.List)
+				r.Put("/bot-switches/{page}", botSwitchHandler.Set)
 
 				r.Get("/tiktok/status", adminTikTokSyncHandler.Status)
 				r.Get("/tiktok/authorize-url", adminTikTokSyncHandler.AuthorizeURL)
