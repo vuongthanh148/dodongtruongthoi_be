@@ -4,13 +4,13 @@
 	auto_https disable_redirects
 
 	# Logs go to stderr. No access log is switched on. Error lines can still carry the request
-	# address, so for /webhooks/ (secret token in the path) and /oauth/ (one-time code in the
-	# query) the whole address is replaced.
+	# address, so for /webhooks/ (secret token in the path), /webhook/ (the bot: verify token in the
+	# query) and /oauth/ (one-time code in the query) the whole address is replaced.
 	log {
 		output stderr
 		format filter {
 			wrap json
-			request>uri regexp ^/(?:webhooks|oauth)/.* /REDACTED-secret-path
+			request>uri regexp ^/(?:webhooks?|oauth)/.* /REDACTED-secret-path
 		}
 	}
 }
@@ -59,3 +59,24 @@ wangwang.dodong.store {
 	}
 }
 # <<< wangwang
+
+# The Messenger bot (own repository dodongtruongthoi_bot, container dodong-bot, deployed on its own).
+# When it is down only this address answers 502; the API is not affected.
+bot.dodong.store {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	request_body {
+		max_size 1MB
+	}
+	# Meta needs the webhook; it also fetches the painting photos from /assets/. Nothing else is public.
+	@public path /webhook/messenger /assets/* /healthz /version
+	handle @public {
+		reverse_proxy dodong-bot:8080
+	}
+	handle {
+		respond 404
+	}
+}
